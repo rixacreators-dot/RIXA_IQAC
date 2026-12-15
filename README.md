@@ -34,6 +34,16 @@ Portal data can be saved to Supabase as well as the browser. Every change upload
 
 The key stays in `.env` on this computer; the browser never sees it. Each portal section (sops, moms, users, settings ...) is one row in `portal_data`. The first time you connect, the data already in this browser is uploaded. A new browser or computer then loads it from Supabase.
 
+## Deploy on Vercel
+The repository deploys as-is: static files plus serverless functions in `api/` (logic in `lib/portal-api.js`). No build step.
+1. Vercel → project → **Settings → Environment Variables**, add:
+   - `SUPABASE_URL` = `https://qxmklrpggeolfvdcretz.supabase.co`
+   - `SUPABASE_KEY` = the Supabase secret key
+   - `PORTAL_PASSWORD` = the password everyone uses to log in (required: the site is public)
+2. **Deployments → Redeploy** (environment variables apply only to new deployments).
+
+On Vercel the login checks `PORTAL_PASSWORD` on the server; without it the data API refuses all requests. AI keys entered in Settings stay in each browser.
+
 ## Data
 The portal starts empty: only the administrator account exists. Data is saved in the browser's `localStorage`. Use **Settings → Export Backup** to keep a copy.
 Uploaded files up to 1.5 MB are stored so they can be downloaded later. For larger files only the file details are kept.
@@ -48,6 +58,7 @@ Uploaded files up to 1.5 MB are stored so they can be downloaded later. For larg
 - `js/logo.js` – RXA logo (embedded copy of `assets/rxa-logo.png`)
 - `js/ai.js` – AI calls for MoM writing (OpenAI through the local proxy, or Claude through the Anthropic SDK from esm.sh)
 - `server.js` – local web server, the OpenAI proxy (`/api/openai/chat`) and the Supabase data API (`/api/db/*`)
+- `api/`, `lib/portal-api.js`, `vercel.json` – Vercel functions (login, database, OpenAI proxy)
 - `supabase/schema.sql` – table for the cloud database
 - `.env` – Supabase URL and secret key (private, never share)
 - `Start Portal.bat` – starts `server.js` and opens the browser

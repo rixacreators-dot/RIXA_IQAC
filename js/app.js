@@ -170,13 +170,22 @@ function renderLogin(error = '', email = '') {
       </div>
     </section>
   </div>`;
-  $('#loginForm').addEventListener('submit', e => {
+  Auth.check().then(req => {
+    const h = $('.login-hint'); if (h) h.textContent = req ? 'Use the portal password given by the IQAC administrator.' : 'Admin: vignesh.viscom@rathinam.in · any password (4+ characters).';
+    if (req) { const s = $('[data-action="sso"]'), d = $('.login-card .divider'); if (s) s.style.display = 'none'; if (d) d.style.display = 'none'; }
+  });
+  $('#loginForm').addEventListener('submit', async e => {
     e.preventDefault();
     const email = $('#email').value.trim(), pw = $('#password').value;
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return renderLogin('Please enter a valid institutional email ID.', email);
     if (pw.length < 4) return renderLogin('Password must be at least 4 characters.', email);
     const u = D().users.find(x => x.email.toLowerCase() === email.toLowerCase());
     if (u && u.status === 'Inactive') return renderLogin('This account is inactive. Contact the administrator.', email);
+    if (await Auth.check()) {
+      const btn = $('.btn-login'); if (btn) { btn.disabled = true; btn.firstChild.textContent = 'Checking… '; }
+      const r = await Auth.login(email, pw);
+      if (!r.ok) return renderLogin(r.error, email);
+    }
     const name = u ? u.name : email.split('@')[0].replace(/[._-]+/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
     login({ id: u ? u.id : null, name, email, role: u ? u.role : 'IQAC Coordinator' }, $('#remember').checked);
   });
@@ -187,6 +196,7 @@ function login(user, remember) {
   location.hash = '#/dashboard';
   shellMounted = false;
   route();
+  Cloud.pull().then(changed => { if (changed) rerender(); });
   toast(`Welcome, ${user.name}`);
 }
 
@@ -1073,7 +1083,7 @@ const Actions = {
   'modal-save': () => state.modalSave && state.modalSave(),
   'toggle-pw': el => { const p = $('#password'); const show = p.type === 'password'; p.type = show ? 'text' : 'password'; el.innerHTML = icon(show ? 'eye' : 'eyeOff'); },
   'forgot': () => toast('A password reset link has been sent to your institutional email (demo).'),
-  'sso': () => { const u = D().users[0]; login({ id: u.id, name: u.name, email: u.email, role: u.role }, false); },
+  'sso': async () => { if (await Auth.check()) return toast('Please log in with your email and the portal password', 'err'); const u = D().users[0]; login({ id: u.id, name: u.name, email: u.email, role: u.role }, false); },
   'logout': () => { Session.clear(); shellMounted = false; location.hash = '#/login'; route(); },
   'toggle-sidebar': () => $('#sidebar').classList.toggle('open'),
   'toggle-sop-menu': () => {
@@ -1288,4 +1298,4 @@ window.addEventListener('hashchange', route);
 /* Boot */
 Store.load();
 route();
-Cloud.pull().then(changed => { if (changed) rerender(); });
+if (Session.get()) Cloud.pull().then(changed => { if (changed) rerender(); });

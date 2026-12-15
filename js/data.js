@@ -144,6 +144,29 @@ const Store = {
   uid(prefix = 'x') { return prefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); },
 };
 
+/* ---------- Portal password (checked by the server when PORTAL_PASSWORD is set) ---------- */
+const TOKEN_KEY = 'iqac_portal_token';
+const Auth = {
+  required: false,
+  token() { return localStorage.getItem(TOKEN_KEY) || ''; },
+  headers() { const t = this.token(); return t ? { 'X-Portal-Token': t } : {}; },
+  /* Ask the server whether a password is needed (false when opened as file://) */
+  async check() {
+    if (location.protocol !== 'http:' && location.protocol !== 'https:') return (this.required = false);
+    try { const j = await (await fetch('/api/auth/info')).json(); this.required = !!j.required; } catch { this.required = false; }
+    return this.required;
+  },
+  async login(email, password) {
+    let r, j = null;
+    try { r = await fetch('/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password }) }); j = await r.json(); }
+    catch { return { ok: false, error: 'Cannot reach the server. Check your internet and try again.' }; }
+    if (!j || !j.ok) return { ok: false, error: (j && j.error) || 'Login failed.' };
+    if (j.token) localStorage.setItem(TOKEN_KEY, j.token);
+    return { ok: true };
+  },
+  clear() { localStorage.removeItem(TOKEN_KEY); },
+};
+
 /* ---------- Cloud sync (Supabase, through the local server's /api/db) ----------
    Each top-level section (sops, moms, users, settings ...) is one row.
    Only sections that changed are uploaded. Works only when the portal is
@@ -157,9 +180,10 @@ const Cloud = {
     return { off: 'Not connected', connecting: 'Connecting…', ok: 'Connected', error: 'Error' }[this.status];
   },
   async api(method, body) {
-    const r = await fetch('/api/db/data', { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+    const r = await fetch('/api/db/data', { method, headers: { 'Content-Type': 'application/json', ...Auth.headers() }, body: body ? JSON.stringify(body) : undefined });
     let j = null; try { j = await r.json(); } catch { /* not JSON */ }
     if (!j) throw new Error('Server did not answer (HTTP ' + r.status + '). Start the portal with npm start.');
+    if (j.auth && r.status === 401) { Auth.clear(); Session.clear(); if (typeof route === 'function') { location.hash = '#/login'; route(); } }
     return j;
   },
   setStatus(st, err = '') {
@@ -222,5 +246,5 @@ const Session = {
     const s = JSON.stringify(user);
     if (remember) localStorage.setItem(SESSION_KEY, s); else sessionStorage.setItem(SESSION_KEY, s);
   },
-  clear() { localStorage.removeItem(SESSION_KEY); sessionStorage.removeItem(SESSION_KEY); },
+  clear() { localStorage.removeItem(SESSION_KEY); sessionStorage.removeItem(SESSION_KEY); Auth.clear(); },
 };

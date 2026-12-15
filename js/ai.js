@@ -131,7 +131,7 @@ async function openaiChat(body) {
   try {
     res = await fetch('/api/openai/chat', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + aiKey() },
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + aiKey(), ...Auth.headers() },
       body: JSON.stringify({ model: aiOpenAIModel(), ...body }),
     });
   } catch { throw new Error('No connection to the AI service — check your internet.'); }
@@ -139,6 +139,7 @@ async function openaiChat(body) {
   try { data = await res.json(); } catch { /* non-JSON error body */ }
   if (!res.ok) {
     const err = (data && data.error) || {};
+    if (err.code === 'portal_auth') throw new Error(err.message || 'Please log in again.');
     if (res.status === 401) throw new Error('Invalid OpenAI API key. Please check it in Settings → AI Assistant.');
     if (res.status === 429 && err.code === 'insufficient_quota') throw new Error('Your OpenAI account has no credit left. Add billing at platform.openai.com.');
     if (res.status === 429) throw new Error('Too many requests right now — please try again in a minute.');
