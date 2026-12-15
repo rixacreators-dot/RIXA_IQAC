@@ -1,0 +1,13 @@
+{
+  "name": "iqac-naac-portal",
+  "private": true,
+  "scripts": {
+    "start": "node server.js",
+    "serve": "node server.js --no-open",
+    "save": "node scripts/github-save.js"
+  },
+  "dependencies": {
+    "dotenv": "^18.0.10",
+    "openai": "^7.74.1"
+  }
+}
