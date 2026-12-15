@@ -4,3 +4,5 @@ Save to GitHub.bat
 server.js
 scripts
 supabase
+.vercel
+.env.local
