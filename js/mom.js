@@ -41,7 +41,7 @@ function circularAuto(m) {
 function momBlank() {
   const ctx = momCtx();
   return { id: null, school: ctx.school, department: ctx.department, nature: deptMeetingName(), date: today(), time: '02.00 PM', venue: '', circularDate: addDays(today(), -1), circularText: '', circularCustom: false,
-    agenda: [{ title: '', discussion: '' }], members: [], signatories: [...D().settings.signatories], actions: ['', '', ''], raw: '' };
+    agenda: [{ title: '', discussion: '' }], members: deptStaff(ctx.department), signatories: [...D().settings.signatories], actions: ['', '', ''], raw: '' };
 }
 
 function findDates(text) {
@@ -102,14 +102,15 @@ function parseStructuredAgenda(raw) {
     if (/^\s*(action taken|hod\s+dean|members present)\b/i.test(line)) break;
     const n = line.match(NUM), b = line.match(BUL);
     const prev = cur && cur.points.length ? cur.points[cur.points.length - 1] : '';
-    const nextTop = n && !n[1] && +n[2] === lastTop + 1;
-    const subItem = n && cur && (n[1] || (sub ? !nextTop && +n[2] === sub.items.length + 1 : /:\s*$/.test(prev) && +n[2] === 1));
+    const nextTop = n && +n[2] === lastTop + 1;
+    const inSub = sub && n && +n[2] === sub.items.length + 1, startSub = !sub && n && /:\s*$/.test(prev) && +n[2] === 1;
+    const subItem = n && cur && (n[1] ? inSub || startSub || !nextTop : sub ? !nextTop && inSub : startSub);
     if (subItem) {                                        // sub-list item
       if (!sub) sub = { items: [] };
       sub.items.push(clean(n[3])); continue;
     }
     flushSub();
-    if (n && !n[1] && +n[2] !== lastTop || (n && !cur)) { cur = { title: clean(n[3]).replace(/[:.]$/, ''), points: [] }; items.push(cur); lastTop = +n[2]; continue; }
+    if (n && (!n[1] || nextTop) && +n[2] !== lastTop || (n && !cur)) { cur = { title: clean(n[3]).replace(/[:.]$/, ''), points: [] }; items.push(cur); lastTop = +n[2]; continue; }
     if (!cur) continue;                                   // header lines before the first item
     const t = clean(b ? b[1] : n ? n[3] : line);
     if (t) cur.points.push(t);
@@ -120,6 +121,20 @@ function parseStructuredAgenda(raw) {
   return items.map(it => ({ title: it.title, discussion: it.points.map(p => sentenceCase(p)).join('\n') }));
 }
 
+/* Action Taken drawn from the agenda when the description has none: the most action-like point of each item */
+function deriveActions(agenda) {
+  const ACT = /\b(must|should|need(?:s|ed)? to|to be|instructed|asked|requested|directed|decided|will|ensure|deadline|last date|submit|complete|finali[sz]e|prepare|initiate|conduct|organi[sz]e|maintain|update)\b/i;
+  const out = [];
+  agenda.filter(a => a.title.trim()).forEach(a => {
+    const pts = (a.discussion || '').split('\n').map(s => s.trim()).filter(Boolean);
+    let p = pts.find(s => ACT.test(s)) || pts[0];
+    if (!p) return;
+    p = p.replace(/\s+/g, ' ').replace(/\.$/, '');
+    if (p.length > 170) p = p.slice(0, 167).replace(/\s+\S*$/, '') + '…';
+    out.push(`${a.title}: ${p}.`);
+  });
+  return out.slice(0, 6);
+}
 function parseMoM(raw) {
   const text = raw.replace(/\r/g, '').replace(/\u00a0/g, ' ');
   const lines = text.split('\n').map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
@@ -232,6 +247,7 @@ function parseMoM(raw) {
     for (let j = actIdx + 1; j < lines.length && LIST_RE.test(lines[j]); j++) { const t = listText(lines[j]); if (t && !/^\d+$/.test(t)) r.actions.push(t); }
   }
   r.agenda = normalizeAgenda(r.agenda);
+  if (!r.actions.length) r.actions = deriveActions(r.agenda);
   while (r.actions.length < 3) r.actions.push('');
   if (!r.agenda.length) r.agenda.push({ title: '', discussion: '' });
   return r;
@@ -607,7 +623,12 @@ const MomActions = {
     momBusy(el, 'Writing…', async () => {
       if (state.mom.raw.trim()) { const p = parseMoM(state.mom.raw); p.id = state.mom.id; if (!p.members.length) p.members = state.mom.members; p.signatories = state.mom.signatories; state.mom = p; }
       state.momAIRuns = (state.momAIRuns || 0) + 1;
-      await aiRewriteMoM(state.mom, state.momInstr, state.momAIRuns);
+      try { await aiRewriteMoM(state.mom, state.momInstr, state.momAIRuns); }
+      catch (e) {
+        if (state.mom.raw.trim()) { momGenerate(true); rerender(); }
+        throw new Error(e.message + (state.mom.raw.trim() ? ' — Quick Generate (offline) was used instead, so the MoM is still filled in.' : ''));
+      }
+      if (!state.mom.actions.some(a => a.trim())) state.mom.actions = deriveActions(state.mom.agenda);
       rerender(); toast('Minutes written by ' + (aiProvider() === 'openai' ? 'ChatGPT' : 'AI') + ' — review, then click Save MoM');
     });
   },
@@ -638,10 +659,11 @@ const MomActions = {
   'mom-action-del': el => { state.mom.actions.splice(+el.dataset.i, 1); momRefresh(); },
   'mom-load-staff': () => {
     const dept = state.mom.department || momCtx().department;
-    const staff = D().users.filter(u => u.status === 'Active' && u.dept === dept);
-    if (!staff.length) return toast(`No staff found for ${dept}. Add them in Users & Roles.`, 'err');
+    const staff = [...deptStaff(dept), ...D().users.filter(u => u.status === 'Active' && u.dept === dept).map(u => ({ name: u.name, designation: u.designation || u.role }))];
+    if (!staff.length) return toast(`No staff list for ${dept}. Add it in Settings → Default MoM Staff.`, 'err');
+    const same = (a, b) => a.toLowerCase().replace(/^(dr|mr|mrs|ms|prof)\.?\s*/i, '').replace(/\W/g, '') === b.toLowerCase().replace(/^(dr|mr|mrs|ms|prof)\.?\s*/i, '').replace(/\W/g, '');
     let n = 0;
-    staff.forEach(u => { if (!state.mom.members.some(x => x.name.trim().toLowerCase() === u.name.toLowerCase())) { state.mom.members.push({ name: u.name, designation: u.designation || u.role }); n++; } });
+    staff.forEach(u => { if (!state.mom.members.some(x => same(x.name.trim(), u.name))) { state.mom.members.push({ name: u.name, designation: u.designation }); n++; } });
     momRefresh(); toast(n ? `${n} staff member(s) added` : 'All department staff are already listed');
   },
   'mom-atr': () => {

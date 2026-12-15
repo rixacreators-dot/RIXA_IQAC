@@ -50,7 +50,7 @@ function toast(msg, type = 'ok') {
   t.className = 'toast ' + type;
   t.innerHTML = `${icon(type === 'ok' ? 'checkCircle' : 'info')}<span>${esc(msg)}</span>`;
   box.appendChild(t);
-  setTimeout(() => { t.style.transition = '.3s'; t.style.opacity = '0'; setTimeout(() => t.remove(), 300); }, 2800);
+  setTimeout(() => { t.style.transition = '.3s'; t.style.opacity = '0'; setTimeout(() => t.remove(), 300); }, type === 'err' ? Math.max(5000, msg.length * 60) : 2800);
 }
 
 function downloadBlob(content, filename, type = 'text/plain') {
@@ -631,6 +631,15 @@ function naacWord(school, dept) {
   downloadBlob(html, naacFileName(dept) + '.doc', 'application/msword'); toast('Word document downloaded');
 }
 
+function staffCard() {
+  const depts = allDepartmentNames(D().settings).filter(d => d !== 'IQAC Cell');
+  const dept = depts.includes(state.staffDept) ? state.staffDept : (depts.includes(D().settings.department) ? D().settings.department : depts[0] || '');
+  return `<div class="card"><div class="card-head"><h3>${icon('users')} Default MoM Staff</h3><span class="muted small">${deptStaff(dept).length} staff</span></div>
+    <p class="muted" style="margin-top:0">Filled in as “Members Present” when a new MoM is made for this department. One person per line: <b>Name - Designation</b>.</p>
+    <div class="field"><label>Department</label><select id="staffDept" data-change="staff-dept">${options(depts, dept)}</select></div>
+    <div class="field"><textarea id="staffText" rows="12" style="font-family:inherit" placeholder="Dr. Raju T J - Associate Dean / HoD&#10;Mrs. Gayathiri G - Assistant Professor">${esc(staffText(deptStaff(dept)))}</textarea></div>
+    <button class="btn primary" data-action="staff-save">${icon('check')} Save Staff List</button></div>`;
+}
 function pageIQACModule(id) {
   const mod = IQAC_MODULES.find(m => m.id === id);
   if (!mod) return `<div class="card empty">Module not found</div>`;
@@ -1258,6 +1267,7 @@ function pageSettings() {
       <p class="muted" style="margin-top:0">Shown in IQAC → Department Reports. Write each school on its own line, with its departments under it starting with “-”.</p>
       <div class="field"><textarea id="schoolsText" rows="10" style="font-family:inherit" placeholder="Design, Media and Communication&#10;- Department of Visual Communication&#10;- Department of Fashion Design">${esc(schoolsText(D().settings.schools))}</textarea></div>
       <button class="btn primary" data-action="schools-save">${icon('check')} Save Schools</button></div>
+    ${staffCard()}
     <div class="card"><div class="card-head"><h3>${icon('file')} Report Types &amp; Assignment</h3></div>
       <p class="muted" style="margin-top:0">Who prepares each report. Only the assigned person (and administrators) can create it.</p>
       ${D().settings.reportTypes.map(t => `<div class="form-grid" style="align-items:end;margin-bottom:8px"><div class="field"><label>${esc(t.name)}</label><select data-change="rt-assign" data-id="${t.id}">${D().users.filter(u => u.status !== 'Inactive').map(u => `<option value="${u.id}" ${u.id === t.assignee ? 'selected' : ''}>${esc(u.name)}${u.designation ? ' – ' + esc(u.designation) : ''}</option>`).join('')}</select></div>
@@ -1456,6 +1466,7 @@ const Actions = {
     DEPARTMENTS = st.departments;
     Store.save(); rerender(); toast('Settings saved');
   },
+  'staff-save': () => { const dept = $('#staffDept').value, list = parseStaffText($('#staffText').value); D().settings.deptStaff = D().settings.deptStaff || {}; D().settings.deptStaff[dept] = list; Store.save(); toast(`${list.length} staff saved for ${dept}`); },
   'schools-save': () => {
     const st = D().settings, list = parseSchoolsText($('#schoolsText').value, st.schools);
     if (!list.length) return toast('Add at least one school', 'err');
@@ -1498,6 +1509,7 @@ const InputHandlers = {
   'version-search': v => { state.versionSearch = v; },
 };
 const ChangeHandlers = {
+  'staff-dept': el => { state.staffDept = el.value; rerender(); },
   'rt-assign': el => { const t = D().settings.reportTypes.find(r => r.id === el.dataset.id); if (!t) return; t.assignee = el.value; Store.save(); toast(`${t.name} assigned to ${userName(el.value)}`); rerender(); },
   'ay': el => { D().settings.ay = el.value; Store.save(); toast(`Academic year set to ${el.value}`); },
   'sop-status': el => { state.sopStatus = el.value; rerender(); },

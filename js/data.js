@@ -135,6 +135,17 @@ const VISCOM_NAAC_FILES = [
   ['Value Added Course', 'Time Table & Schedule', 'ATHREYA'],
   ['Audit File', 'Internal Audit, Peer Learning & External Audit', 'ATHREYA'],
 ];
+/* Default staff list per department — pre-filled as "Members Present" in a new MoM */
+const VISCOM_STAFF = [
+  ['Dr. Raju T J', 'Associate Dean / HoD'], ['Mrs. Gayathiri G', 'Assistant Professor'], ['Mrs. Divya A', 'Assistant Professor'],
+  ['Mr. Athreya K', 'Assistant Professor'], ['Mr. Kailash Tharayil', 'Assistant Professor'], ['Mr. Saravanan S', 'Assistant Professor'],
+  ['Mr. Vignesh M', 'Assistant Professor'], ['Mr. Vishal Mithran', 'Assistant Professor'], ['Mr. Krupa R P', 'Assistant Professor'],
+  ['Mr. Jomon C J', 'Assistant Professor'], ['Mr. Udhaya Kumar S V', 'Lab Assistant'], ['Mr. Risvan ul jamal K', 'Lab Assistant'],
+];
+function seedDeptStaff() { return { [DEFAULTS.department]: VISCOM_STAFF.map(([name, designation]) => ({ name, designation })) }; }
+function deptStaff(dept) { return ((D().settings.deptStaff || {})[dept] || []).map(x => ({ ...x })); }
+function staffText(list) { return list.map(x => x.designation ? x.name + ' - ' + x.designation : x.name).join('\n'); }
+function parseStaffText(t) { return t.split('\n').map(l => l.trim()).filter(Boolean).map(l => { const m = l.match(/^(.*?)\s+[-–\t]\s*(.+)$/) || l.match(/^(.*?)\t+(.+)$/); return m ? { name: m[1].trim(), designation: m[2].trim() } : { name: l, designation: '' }; }); }
 function naacKey(school, dept) { return school + ' | ' + dept; }
 function naacFileSet(prefix, list = [], coordinator = '') {
   return { prefix, coordinator, signatories: ['ASSOCIATE DEAN', 'DEAN'],
@@ -155,7 +166,7 @@ function buildSeed() {
     settings: {
       ay: 'AY 2025 – 2026', institution: DEFAULTS.institution, school: DEFAULTS.school, department: DEFAULTS.department,
       departments: [...DEFAULTS.departments], signatories: [...DEFAULTS.signatories], letterhead: null,
-      schools: seedSchools(), reportTypes: DEFAULT_REPORT_TYPES.map(r => ({ ...r })),
+      schools: seedSchools(), deptStaff: seedDeptStaff(), reportTypes: DEFAULT_REPORT_TYPES.map(r => ({ ...r })),
     },
   };
 }
@@ -251,6 +262,7 @@ const Store = {
     if (!Array.isArray(s.reportTypes)) s.reportTypes = [];
     DEFAULT_REPORT_TYPES.forEach(r => { if (!s.reportTypes.some(x => x.id === r.id)) s.reportTypes.push({ ...r }); });
     if (!this.data.moms) this.data.moms = [];
+    if (!s.deptStaff) s.deptStaff = seedDeptStaff();
     if (s.schoolsV !== 2) { migrateSchools(this.data); s.schoolsV = 2; }
     DEPARTMENTS = s.departments;
     return this.data;

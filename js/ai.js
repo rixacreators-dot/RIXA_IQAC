@@ -92,7 +92,7 @@ Rules:
 - If an agenda item has no discussion in the input, write general, realistic points that fit the topic, without inventing specific facts.
 - If the input gives a full sentence instead of a topic, turn it into a short title and use the sentence, rewritten formally, as the discussion.
 - Keep the order of the agenda items and do not drop any. Ignore lines that are notes to you rather than meeting content.
-- "actions": 2 to 4 short follow-up actions arising from the meeting.
+- "actions": the Action Taken section. Write 3 to 5 action statements, each tied to a specific agenda item of THIS meeting, saying what will be done, by whom (HOD, faculty members, class advisors, coordinators, students) and by when when the input gives a date — e.g. "Faculty members to ensure all SSIP and FEP submissions are completed before 12 November." Never leave it empty and never write generic actions unrelated to the agenda.
 - "nature": the kind of meeting, e.g. "Visual Communication Department Meeting".
 - "date" as YYYY-MM-DD, "time" like "02.00 PM", "venue" as given. Use an empty string when the input does not give it.`;
 }
@@ -134,7 +134,26 @@ async function aiRegenerateItem(m, i, instruction) {
 }
 
 /* ---------- OpenAI (ChatGPT) provider ---------- */
+/* Seconds to wait before retrying a 429, from OpenAI's headers (falls back to 4s, 10s, 20s) */
+function retryWait(res, attempt) {
+  const ms = +res.headers.get('retry-after-ms'), s = +res.headers.get('retry-after');
+  const reset = String(res.headers.get('x-ratelimit-reset-requests') || res.headers.get('x-ratelimit-reset-tokens') || '');
+  const r = reset.match(/^(?:(\d+)m)?(?:([\d.]+)s)?(?:(\d+)ms)?$/);
+  const fromReset = r && reset ? ((+r[1] || 0) * 60 + (+r[2] || 0) + (+r[3] || 0) / 1000) : 0;
+  const w = ms ? ms / 1000 : s || fromReset || [4, 10, 20][attempt] || 20;
+  return Math.min(Math.max(w, 1), 30);
+}
 async function openaiChat(body) {
+  for (let attempt = 0; ; attempt++) {
+    try { return await openaiChatOnce(body); }
+    catch (e) {
+      if (!e.retryAfter || attempt >= 3) throw e;
+      if (typeof toast === 'function') toast(`ChatGPT is busy — retrying in ${Math.ceil(e.retryAfter)} s (try ${attempt + 2} of 4)…`);
+      await new Promise(r => setTimeout(r, e.retryAfter * 1000));
+    }
+  }
+}
+async function openaiChatOnce(body) {
   if (location.protocol === 'file:') throw new Error('OpenAI keys need the portal opened through "Start Portal.bat" (http://localhost). Close this tab and double-click Start Portal.bat in the project folder.');
   let res;
   try {
@@ -151,7 +170,12 @@ async function openaiChat(body) {
     if (err.code === 'portal_auth' || err.code === 'no_key') throw new Error(err.message || 'Please log in again.');
     if (res.status === 401) throw new Error(aiKey() ? 'Invalid OpenAI API key. Please check it in Settings → AI Assistant.' : 'The portal\'s ChatGPT key was rejected by OpenAI. Ask the administrator to update OPENAI_API_KEY.');
     if (res.status === 429 && err.code === 'insufficient_quota') throw new Error('Your OpenAI account has no credit left. Add billing at platform.openai.com.');
-    if (res.status === 429) throw new Error('Too many requests right now — please try again in a minute.');
+    if (res.status === 429) {
+      const daily = /per day|RPD/i.test(err.message || '');
+      const e = new Error(daily ? 'Daily ChatGPT limit reached for this API key (' + (err.message || '').replace(/\s*Visit https?:\S+.*$/i, '').trim() + '). Try again tomorrow, or add billing at platform.openai.com to raise the limit.' : 'ChatGPT is still busy after several retries — please try again in a minute.' + (err.message ? ' (' + err.message.replace(/\s*Visit https?:\S+.*$/i, '').trim() + ')' : ''));
+      if (!daily) e.retryAfter = retryWait(res, 0);
+      throw e;
+    }
     if (res.status === 502 || !data) throw new Error('No connection to OpenAI — check your internet, and keep the Start Portal window open.');
     if (res.status === 404 || err.code === 'model_not_found') throw new Error(`The model "${aiOpenAIModel()}" is not available for this key. Change the model in Settings → AI Assistant.`);
     throw new Error(`AI service error (${res.status}): ${err.message || 'please try again'}`);
