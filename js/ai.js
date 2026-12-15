@@ -11,12 +11,20 @@ let AnthropicSDK = null;
 const AI_OPENAI_MODEL_STORE = 'iqac_portal_ai_openai_model';
 const OPENAI_DEFAULT_MODEL = 'gpt-4o-mini';
 function aiKey() { return localStorage.getItem(AI_KEY_STORE) || ''; }
+/* Shared ChatGPT key on the server (OPENAI_API_KEY): AI works for everyone without a personal key */
+const AI_SERVER = { checked: false, available: false, model: '' };
+async function aiCheckServer() {
+  if (location.protocol !== 'http:' && location.protocol !== 'https:') return false;
+  try { const j = await (await fetch('/api/ai/info')).json(); AI_SERVER.available = !!j.server; AI_SERVER.model = j.model || ''; } catch { /* old server */ }
+  AI_SERVER.checked = true;
+  return AI_SERVER.available;
+}
 /* Provider is detected from the key: sk-ant-… = Anthropic (Claude), other sk-… = OpenAI (ChatGPT) */
-function aiProvider() { const k = aiKey(); return !k ? '' : k.startsWith('sk-ant-') ? 'anthropic' : 'openai'; }
+function aiProvider() { const k = aiKey(); return !k ? (AI_SERVER.available ? 'openai' : '') : k.startsWith('sk-ant-') ? 'anthropic' : 'openai'; }
 function aiOpenAIModel() { return localStorage.getItem(AI_OPENAI_MODEL_STORE) || OPENAI_DEFAULT_MODEL; }
 function aiSetOpenAIModel(m) { if (m && m !== OPENAI_DEFAULT_MODEL) localStorage.setItem(AI_OPENAI_MODEL_STORE, m); else localStorage.removeItem(AI_OPENAI_MODEL_STORE); }
-function aiProviderLabel() { const p = aiProvider(); return p === 'anthropic' ? `Claude (${AI_MODEL})` : p === 'openai' ? `ChatGPT / OpenAI (${aiOpenAIModel()})` : ''; }
-function aiEnabled() { return !!aiKey(); }
+function aiProviderLabel() { const p = aiProvider(); return p === 'anthropic' ? `Claude (${AI_MODEL})` : p === 'openai' ? `ChatGPT (${aiKey() ? aiOpenAIModel() : AI_SERVER.model})` : ''; }
+function aiEnabled() { return !!aiKey() || AI_SERVER.available; }
 function aiSetKey(k) { if (k) localStorage.setItem(AI_KEY_STORE, k); else localStorage.removeItem(AI_KEY_STORE); }
 
 async function aiClient() {
@@ -71,15 +79,16 @@ async function aiTestKey() {
   } catch (e) { throw new Error(aiErrorMessage(e)); }
 }
 
-function aiSystemPrompt() {
-  const s = D().settings;
-  return `You write official Minutes of Meeting (MoM) for the ${s.department}, ${s.school}, ${s.institution}, in the format used by the institution's IQAC.
+function aiSystemPrompt(m) {
+  const s = D().settings, dep = (m && m.department) || s.department, sch = (m && m.school) || s.school;
+  return `You write official Minutes of Meeting (MoM) for the ${dep}, ${sch}, ${s.institution}, in the format used by the institution's IQAC.
 
 The input is a rough meeting description pasted by a faculty coordinator. It may be incomplete, written as short notes, or mix Tamil and English. Write the minutes in formal, clear Indian academic English.
 
 Rules:
 - Keep every fact from the input exactly as given: dates, times, venues, names, numbers, course and company names. Do not invent new specific facts such as names, dates, numbers, amounts or organisations.
-- Give each agenda item a short title of 2 to 6 words, and 1 to 3 discussion points written as complete sentences in the tone of minutes, for example "It was decided that…", "The HOD instructed…", "Faculty members were informed that…".
+- Reading the input: numbered lines ("1.", "2.") are the agenda items. Bullet lines (*, -, •) and indented sub-numbering under an item belong to that item's discussion; they are NOT separate agenda items. Ignore headings such as "Agenda" or "Minutes".
+- Give each agenda item a short title of 2 to 6 words, and 1 to 4 discussion points written as complete sentences in the tone of minutes, for example "It was decided that…", "The HOD instructed…", "Faculty members were informed that…".
 - If an agenda item has no discussion in the input, write general, realistic points that fit the topic, without inventing specific facts.
 - If the input gives a full sentence instead of a topic, turn it into a short title and use the sentence, rewritten formally, as the discussion.
 - Keep the order of the agenda items and do not drop any. Ignore lines that are notes to you rather than meeting content.
@@ -100,10 +109,10 @@ const MOM_AI_SCHEMA = {
 const ITEM_AI_SCHEMA = { type: 'object', additionalProperties: false, required: ['discussion'], properties: { discussion: { type: 'array', items: { type: 'string' } } } };
 
 /* Rewrite the whole MoM from the description; members come from the parser and are kept as-is */
-async function aiRewriteMoM(m, instruction) {
+async function aiRewriteMoM(m, instruction, attempt = 1) {
   const draft = m.agenda.filter(a => a.title.trim()).map((a, i) => `${i + 1}. ${a.title}${a.discussion ? ' — ' + a.discussion.replace(/\n/g, ' ') : ''}`).join('\n');
-  const user = `<description>\n${m.raw || '(no description pasted)'}\n</description>\n\nAgenda as currently drafted in the app (for reference):\n${draft || '(none)'}\n\n${instruction ? `Extra instruction from the user: ${instruction}\n\n` : ''}Write the complete minutes.`;
-  const r = await aiJSON(aiSystemPrompt(), user, MOM_AI_SCHEMA);
+  const user = (m.raw && m.raw.trim() ? `<description>\n${m.raw}\n</description>\n\n` : `Agenda drafted in the app:\n${draft || '(none)'}\n\n`) + `${instruction ? `Extra instruction from the user: ${instruction}\n\n` : ''}${attempt > 1 ? `This is attempt ${attempt}: write a fresh version with different wording from earlier attempts, keeping all facts.\n\n` : ''}Write the complete minutes.`;
+  const r = await aiJSON(aiSystemPrompt(m), user, MOM_AI_SCHEMA);
   if (r.nature) m.nature = r.nature;
   if (/^\d{4}-\d{2}-\d{2}$/.test(r.date)) { m.date = r.date; if (!m.circularDate || m.circularDate >= m.date) m.circularDate = addDays(m.date, -1); }
   if (r.time) m.time = r.time;
@@ -119,7 +128,7 @@ async function aiRegenerateItem(m, i, instruction) {
   const a = m.agenda[i];
   const others = m.agenda.map((x, k) => `${k + 1}. ${x.title}`).join('\n');
   const user = `Meeting: ${m.nature} on ${dmy(m.date)}.\nAll agenda items:\n${others}\n\nAgenda item to write: "${a.title}"\n${a.discussion.trim() ? `Current discussion (write a fresh version with different wording, keeping its facts):\n${a.discussion}` : 'There is no discussion yet — write suitable points.'}\n\n${m.raw ? `Original meeting description for context:\n<description>\n${m.raw}\n</description>\n\n` : ''}${instruction ? `Extra instruction from the user: ${instruction}\n\n` : ''}Return 1 to 3 discussion points for this agenda item only.`;
-  const r = await aiJSON(aiSystemPrompt(), user, ITEM_AI_SCHEMA);
+  const r = await aiJSON(aiSystemPrompt(m), user, ITEM_AI_SCHEMA);
   if (Array.isArray(r.discussion) && r.discussion.length) a.discussion = r.discussion.join('\n');
   return a;
 }
@@ -131,16 +140,16 @@ async function openaiChat(body) {
   try {
     res = await fetch('/api/openai/chat', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + aiKey(), ...Auth.headers() },
-      body: JSON.stringify({ model: aiOpenAIModel(), ...body }),
+      headers: { 'Content-Type': 'application/json', ...(aiKey() ? { Authorization: 'Bearer ' + aiKey() } : {}), ...Auth.headers() },
+      body: JSON.stringify({ ...(aiKey() ? { model: aiOpenAIModel() } : {}), ...body }),
     });
   } catch { throw new Error('No connection to the AI service — check your internet.'); }
   let data = null;
   try { data = await res.json(); } catch { /* non-JSON error body */ }
   if (!res.ok) {
     const err = (data && data.error) || {};
-    if (err.code === 'portal_auth') throw new Error(err.message || 'Please log in again.');
-    if (res.status === 401) throw new Error('Invalid OpenAI API key. Please check it in Settings → AI Assistant.');
+    if (err.code === 'portal_auth' || err.code === 'no_key') throw new Error(err.message || 'Please log in again.');
+    if (res.status === 401) throw new Error(aiKey() ? 'Invalid OpenAI API key. Please check it in Settings → AI Assistant.' : 'The portal\'s ChatGPT key was rejected by OpenAI. Ask the administrator to update OPENAI_API_KEY.');
     if (res.status === 429 && err.code === 'insufficient_quota') throw new Error('Your OpenAI account has no credit left. Add billing at platform.openai.com.');
     if (res.status === 429) throw new Error('Too many requests right now — please try again in a minute.');
     if (res.status === 502 || !data) throw new Error('No connection to OpenAI — check your internet, and keep the Start Portal window open.');

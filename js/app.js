@@ -8,7 +8,7 @@ const D = () => Store.data;
 const state = {
   sopCat: 'iqac', sopSearch: '', sopStatus: 'All', selected: new Set(),
   deptFilter: 'All', versionSop: null, versionSearch: '',
-  recSearch: '', repoFolder: 'All', repoSearch: '', userSearch: '',
+  recSearch: '', nfSearch: '', schoolSearch: '', schoolView: 'grid', iqacSchool: null, navCollapsed: {}, repoFolder: 'All', repoSearch: '', userSearch: '',
   modalSave: null, pendingFile: null,
 };
 
@@ -206,7 +206,10 @@ function login(user, remember) {
 let shellMounted = false;
 const NAV = [
   { id: 'dashboard', label: 'Dashboard', icon: 'home', href: '#/dashboard' },
-  { id: 'iqac', label: 'IQAC', icon: 'iqac', href: '#/iqac' },
+  { id: 'iqac', label: 'IQAC', icon: 'iqac', children: [
+    { id: 'select', label: 'Select School', href: '#/iqac' }, { id: 'school', label: 'School Dashboard', href: '#/iqac/school' },
+    { id: 'dashboard', label: 'IQAC Dashboard', href: '#/iqac/dashboard' }, { id: 'reports', label: 'Reports', href: '#/iqac/reports' },
+    { id: 'settings', label: 'Settings', href: '#/settings' }] },
   { id: 'mom', label: 'MoM Generator', icon: 'message', href: '#/mom' },
   { id: 'naac', label: 'NAAC', icon: 'shield', href: '#/naac' },
   { id: 'nba', label: 'NBA', icon: 'nba', href: '#/nba' },
@@ -262,11 +265,12 @@ function mountShell() {
 }
 
 function renderSidebar(section, sub) {
-  const sopOpen = section === 'sop' && !state.sopCollapsed;
+  const iqacSub = !sub ? 'select' : ['school', 'dashboard', 'reports'].includes(sub) ? sub : 'dashboard';
   $('#sidebar').innerHTML = NAV.map(n => {
     if (n.children) {
-      return `<button class="nav-item ${section === n.id ? 'active' : ''} ${sopOpen ? 'open' : ''}" data-action="toggle-sop-menu">${icon(n.icon)} ${n.label} ${icon('chevronDown', 'chev')}</button>
-        <div class="subnav ${sopOpen ? '' : 'hidden'}">${n.children.map(c => `<a href="#/sop/${c.id}" class="${section === 'sop' && sub === c.id ? 'active' : ''}">${c.label}</a>`).join('')}</div>`;
+      const open = section === n.id && !state.navCollapsed[n.id], cur = n.id === 'iqac' ? iqacSub : sub;
+      return `<button class="nav-item ${section === n.id ? 'active' : ''} ${open ? 'open' : ''}" data-action="toggle-menu" data-id="${n.id}">${icon(n.icon)} ${n.label} ${icon('chevronDown', 'chev')}</button>
+        <div class="subnav ${open ? '' : 'hidden'}" data-menu="${n.id}">${n.children.map(c => `<a href="${c.href || `#/${n.id}/${c.id}`}" class="${section === n.id && cur === c.id ? 'active' : ''}">${c.label}</a>`).join('')}</div>`;
     }
     return `<a class="nav-item ${section === n.id ? 'active' : ''}" href="${n.href}">${icon(n.icon)} ${n.label}</a>`;
   }).join('') + `<div class="grow"></div><button class="nav-item" data-action="logout">${icon('logout')} Logout</button>`;
@@ -417,17 +421,214 @@ function pageDashboard() {
    IQAC
    ========================================================== */
 function pageIQAC(sub) {
-  if (sub) return pageIQACModule(sub);
+  if (!sub) return pageSelectSchool();
+  if (sub === 'school') return pageSchoolDash();
+  if (sub === 'reports') return pageIQACReports();
+  if (sub !== 'dashboard') return pageIQACModule(sub);
   return `${pageHead('IQAC – Quality Assurance', 'Plan, Monitor and Enhance Institutional Quality.', `<a class="btn" href="#/iqac/meetings">${icon('plus')} Schedule Meeting</a><a class="btn primary" href="#/mom">${icon('message')} Generate MoM</a>`)}
+  <div class="card" style="margin-bottom:18px"><div class="card-head"><h3>${icon('file')} Department Reports</h3><a href="#/iqac/reports" class="small">Select School → Department → Report</a></div><div class="tiles">${D().settings.schools.map(s => pickTile('#/iqac/reports/' + s.id, 'building', s.name, s.departments.length + ' department' + (s.departments.length === 1 ? '' : 's'))).join('')}</div></div>
   <div class="stats">
     ${statCard('blue', 'users', D().records.meetings.length, 'IQAC Meetings', '#/iqac/meetings')}
     ${statCard('amber', 'clipboardCheck', D().records.atr.filter(r => r.status !== 'Completed').length, 'Open Action Items', '#/iqac/atr')}
     ${statCard('green', 'lightbulb', D().records.initiatives.length, 'Quality Initiatives', '#/iqac/initiatives')}
     ${statCard('purple', 'star', D().records.practices.length, 'Best Practices', '#/iqac/practices')}
   </div>
-  <div class="card"><div class="tiles">
+  <div class="card"><div class="card-head"><h3>IQAC Modules</h3></div><div class="tiles">
     ${IQAC_MODULES.map(m => `<div class="tile" data-action="go" data-href="#/iqac/${m.id}"><span class="count badge b-gray">${(D().records[m.id] || []).length}</span><span style="color:${m.color}">${icon(m.icon)}</span><h4>${m.name}</h4><p>${m.desc}</p></div>`).join('')}
   </div></div>`;
+}
+
+/* ---------- IQAC → Select School (cards, search, grid / list) ---------- */
+const SCHOOL_KEY = 'iqac_selected_school';
+function selectedSchool() { const id = state.iqacSchool || localStorage.getItem(SCHOOL_KEY); return D().settings.schools.find(s => s.id === id) || null; }
+function pageSelectSchool() {
+  const sel = selectedSchool(), q = (state.schoolSearch || '').toLowerCase(), view = state.schoolView || 'grid';
+  const list = D().settings.schools.filter(s => !q || s.name.toLowerCase().includes(q));
+  return `<div class="page-head"><div><div class="crumbs"><a href="#/dashboard">Home</a>${icon('chevronRight')}<a href="#/iqac/dashboard">IQAC</a>${icon('chevronRight')}<span>Select School</span></div>
+    <div class="sel-head"><span class="sel-head-ic">${icon('graduation')}</span><div><h1>Select School</h1><p>Choose a School to view and manage IQAC data, activities, and reports.</p></div></div></div></div>
+  <div class="sel-bar"><div class="sel-search">${icon('search')}<input placeholder="Search School..." value="${esc(state.schoolSearch || '')}" data-input="school-search"></div>
+    <button class="view-btn ${view === 'grid' ? 'on' : ''}" data-action="school-view" data-v="grid" title="Grid view" aria-label="Grid view">${icon('grid')}</button>
+    <button class="view-btn ${view === 'list' ? 'on' : ''}" data-action="school-view" data-v="list" title="List view" aria-label="List view">${icon('list')}</button></div>
+  <div class="school-${view}">${list.map(s => { const st = schoolStyle(s.name), on = sel && sel.id === s.id;
+    return `<div class="school-card ${on ? 'on' : ''}" data-action="school-pick" data-id="${s.id}" role="button" tabindex="0">
+      <span class="school-ic" style="color:${st.color};background:${st.bg}">${icon(st.icon)}</span>
+      <span class="school-nm">${esc(s.name)}${view === 'list' ? `<small>${s.departments.length} department${s.departments.length === 1 ? '' : 's'}</small>` : ''}</span>
+      ${on ? `<span class="school-tick">${icon('check')}</span>` : ''}${icon('chevronRight', 'school-chev')}</div>`; }).join('') || `<p class="muted">No school matches “${esc(state.schoolSearch)}”.</p>`}</div>
+  <div class="sel-foot"><button class="btn primary sel-go" data-action="school-continue" ${sel ? '' : 'disabled'}>Continue ${icon('arrowRight')}</button></div>`;
+}
+function pageSchoolDash() {
+  const school = selectedSchool();
+  if (!school) return `<div class="card empty">${icon('building')}<h3>No school selected</h3><p class="muted">Select a school first.</p><a class="btn primary" href="#/iqac">${icon('graduation')} Select School</a></div>`;
+  const st = schoolStyle(school.name), moms = school.departments.reduce((n, d) => n + momsFor(school, d).length, 0);
+  const files = school.departments.reduce((n, d) => n + ((D().naacFiles || {})[naacKey(school.name, d.name)] || { items: [] }).items.length, 0);
+  return `${pageHead(esc(school.name), 'School Dashboard — departments, reports and NAAC files.', `<a class="btn" href="#/iqac">${icon('refresh')} Change School</a><a class="btn primary" href="#/iqac/reports/${school.id}">${icon('file')} Department Reports</a>`, `<a href="#/iqac">IQAC</a>${icon('chevronRight')}<span>School Dashboard</span>`)}
+  <div class="stats">
+    ${statCard('blue', 'building', school.departments.length, 'Departments', '#/iqac/reports/' + school.id)}
+    ${statCard('green', 'message', moms, 'MoM Reports', '#/iqac/reports/' + school.id)}
+    ${statCard('amber', 'archive', files, 'NAAC Files Allotted', '#/iqac/reports/' + school.id)}
+    ${statCard('purple', 'users', D().users.filter(u => school.departments.some(d => d.name === u.dept)).length, 'Staff Accounts', '#/users')}
+  </div>
+  <div class="card"><div class="card-head"><h3><span style="color:${st.color}">${icon(st.icon)}</span> Departments</h3>${Session.get().role === 'Administrator' ? `<a href="#/settings" class="small">Add / edit departments</a>` : ''}</div>
+    <div class="tiles">${school.departments.map(d => pickTile(`#/iqac/reports/${school.id}/${d.id}`, 'users', d.name, `${momsFor(school, d).length} MoM report(s)`)).join('') || '<p class="muted">No departments in this school yet. Add them in Settings → Schools & Departments.</p>'}</div></div>`;
+}
+
+/* ---------- IQAC → School → Department → Report ---------- */
+function orgFind(sid, did) {
+  const school = D().settings.schools.find(s => s.id === sid) || null;
+  const dept = school && did ? school.departments.find(d => d.id === did) || null : null;
+  return { school, dept };
+}
+function momsFor(school, dept) {
+  const s = D().settings;
+  return D().moms.filter(m => (m.school || s.school) === school.name && (m.department || s.department) === dept.name);
+}
+function reportCount(rt, school, dept) { if (rt.id === 'naacfiles') { const k = naacKey(school.name, dept.name), x = (D().naacFiles || {})[k]; return x ? x.items.length : 0; } return rt.id === 'mom' ? momsFor(school, dept).length : 0; }
+function userName(id) { const u = D().users.find(x => x.id === id); return u ? u.name : 'Not assigned'; }
+function canCreateReport(rt) {
+  const me = Session.get(); if (!me) return false;
+  if (me.role === 'Administrator') return true;
+  const a = D().users.find(x => x.id === rt.assignee);
+  return !!a && (a.id === me.id || a.email.toLowerCase() === (me.email || '').toLowerCase());
+}
+function iqacCrumbs(school, dept, rt) {
+  const c = [`<a href="#/iqac">IQAC</a>`, `<a href="#/iqac/reports">Reports</a>`];
+  if (school) c.push(dept ? `<a href="#/iqac/reports/${school.id}">${esc(school.name)}</a>` : esc(school.name));
+  if (dept) c.push(rt ? `<a href="#/iqac/reports/${school.id}/${dept.id}">${esc(dept.name)}</a>` : esc(dept.name));
+  if (rt) c.push(esc(rt.name));
+  return c.join(' <span>›</span> ');
+}
+const pickTile = (href, ic, title, sub, count) => `<div class="tile" data-action="go" data-href="${href}">${count != null ? `<span class="count badge b-gray">${count}</span>` : ''}<span style="color:var(--primary)">${icon(ic)}</span><h4>${esc(title)}</h4><p>${sub}</p></div>`;
+
+function pageIQACReports() {
+  const [sid, did, rid] = location.hash.replace(/^#\/?/, '').split('/').slice(2);
+  const { school, dept } = orgFind(sid, did);
+  const types = D().settings.reportTypes;
+  const admin = Session.get().role === 'Administrator';
+  const manage = admin ? `<a class="btn" href="#/settings">${icon('settings')} Schools & Assignments</a>` : '';
+
+  if (!school) {
+    const schools = D().settings.schools;
+    return `${pageHead('Department Reports', 'Step 1 of 3 — Select the School.', manage, iqacCrumbs())}
+    <div class="card"><div class="tiles">${schools.map(s => pickTile(`#/iqac/reports/${s.id}`, 'building', s.name, `${s.departments.length} department${s.departments.length === 1 ? '' : 's'}`)).join('') || '<p class="muted">No schools yet. Add them in Settings → Schools & Departments.</p>'}</div></div>`;
+  }
+  if (!dept) {
+    return `${pageHead(esc(school.name), 'Step 2 of 3 — Select the Department.', manage, iqacCrumbs(school))}
+    <div class="card"><div class="tiles">${school.departments.map(d => pickTile(`#/iqac/reports/${school.id}/${d.id}`, 'users', d.name, `${momsFor(school, d).length} MoM report(s)`)).join('') || '<p class="muted">No departments in this school yet. Add them in Settings → Schools & Departments.</p>'}</div></div>`;
+  }
+  const rt = rid ? types.find(t => t.id === rid) : null;
+  if (!rt) {
+    return `${pageHead(esc(dept.name), `${esc(school.name)} · Step 3 of 3 — Select the Report.`, manage, iqacCrumbs(school, dept))}
+    <div class="card"><div class="tiles">${types.map(t => pickTile(`#/iqac/reports/${school.id}/${dept.id}/${t.id}`, t.icon || 'file', t.name, `${esc(t.desc || '')}<br><span class="badge ${t.assignee ? 'b-blue' : 'b-amber'}" style="margin-top:8px;display:inline-block">${icon('user')} ${esc(userName(t.assignee))}</span>`, reportCount(t, school, dept))).join('')}</div></div>`;
+  }
+  /* report list for this department */
+  const can = canCreateReport(rt);
+  const assign = admin ? `<select class="btn" data-change="rt-assign" data-id="${rt.id}" title="Assigned to">${D().users.filter(u => u.status !== 'Inactive').map(u => `<option value="${u.id}" ${u.id === rt.assignee ? 'selected' : ''}>Assigned: ${esc(u.name)}</option>`).join('')}</select>` : '';
+  const newBtn = rt.id === 'mom' ? (can ? `<button class="btn primary" data-action="iqac-new-mom" data-s="${school.id}" data-d="${dept.id}">${icon('plus')} New MoM</button>` : `<span class="badge b-amber">Only ${esc(userName(rt.assignee))} can create this report</span>`) : '';
+  const head = pageHead(esc(rt.name), `${esc(dept.name)} · ${esc(school.name)} · Assigned to <b>${esc(userName(rt.assignee))}</b>`, assign + newBtn, iqacCrumbs(school, dept, rt));
+  if (rt.id === 'naacfiles') return naacFilesView(school, dept, rt, pageHead(esc(rt.name), `${esc(dept.name)} · ${esc(school.name)} · Managed by <b>${esc(userName(rt.assignee))}</b>`, assign, iqacCrumbs(school, dept, rt)));
+  if (rt.id !== 'mom') return `${head}<div class="card empty">${icon('file')}<h3>No generator for “${esc(rt.name)}” yet</h3><p class="muted">Upload these reports in the Data Repository for now.</p><a class="btn" href="#/repo">${icon('upload')} Open Data Repository</a></div>`;
+  const list = momsFor(school, dept);
+  return `${head}
+  <div class="card">${list.length ? `<div class="table-wrap"><table class="tbl"><thead><tr><th>Meeting</th><th>Date</th><th>Venue</th><th>Agenda items</th><th>Updated</th><th></th></tr></thead><tbody>
+    ${list.map(m => `<tr><td><div class="title-cell" data-action="iqac-open-mom" data-id="${m.id}" style="cursor:pointer">${icon('message')} ${esc(m.nature || 'Meeting')}</div></td><td>${esc(dmy(m.date))}</td><td>${esc(m.venue || '—')}</td><td>${m.agenda.filter(a => a.title).length}</td><td>${esc(fmtDate(m.updated || m.date))}</td>
+      <td><div class="actions"><button class="act" title="Open / edit" data-action="iqac-open-mom" data-id="${m.id}">${icon('edit')}</button><button class="act" title="Word" data-action="iqac-word-mom" data-id="${m.id}">${icon('download')}</button><button class="act" title="Print / PDF" data-action="iqac-print-mom" data-id="${m.id}">${icon('printer')}</button></div></td></tr>`).join('')}
+  </tbody></table></div>` : `<div class="empty">${icon('message')}<h3>No MoM reports yet for ${esc(dept.name)}</h3><p class="muted">${can ? 'Click “New MoM”, paste the meeting description and let ChatGPT write the minutes.' : `${esc(userName(rt.assignee))} will add the MoM reports here.`}</p>${can ? `<button class="btn primary" data-action="iqac-new-mom" data-s="${school.id}" data-d="${dept.id}">${icon('plus')} New MoM</button>` : ''}</div>`}</div>`;
+}
+
+/* ---------- NAAC File Allotment (per department) ---------- */
+function naacSet(school, dept, create = false) {
+  const all = D().naacFiles || (D().naacFiles = {}), k = naacKey(school.name, dept.name);
+  if (!all[k] && create) all[k] = naacFileSet('', [], '');
+  return all[k] || null;
+}
+function naacRenumber(set) { set.items.forEach((x, i) => { x.no = i + 1; if (set.prefix && (!x.code || x.code.startsWith(set.prefix))) x.code = set.prefix + String(i + 1).padStart(3, '0'); }); }
+function naacFilesView(school, dept, rt, head) {
+  const set = naacSet(school, dept), can = canCreateReport(rt), items = set ? set.items : [];
+  const q = (state.nfSearch || '').toLowerCase();
+  const rows = items.filter(x => !q || [x.name, x.code, x.remarks, x.faculty].join(' ').toLowerCase().includes(q));
+  const ids = `data-s="${school.id}" data-d="${dept.id}"`;
+  const faculty = [...new Set(items.map(x => x.faculty).filter(Boolean))];
+  const tools = `${items.length ? `<button class="btn" data-action="nf-word" ${ids}>${icon('download')} Word</button><button class="btn" data-action="nf-print" ${ids}>${icon('printer')} Print / PDF</button>` : ''}${can ? `<button class="btn" data-action="nf-meta" ${ids}>${icon('settings')} Coordinator &amp; File No.</button><button class="btn primary" data-action="nf-add" ${ids}>${icon('plus')} Add File</button>` : ''}`;
+  return `${head}
+  <div class="card" style="margin-bottom:18px"><div class="card-head"><h3>${icon('archive')} List of NAAC Files</h3><div class="btn-group">${tools}</div></div>
+    <p class="muted small" style="margin:0">NAAC Files Co-ordinator: <b>${esc((set && set.coordinator) || '—')}</b> · File number prefix: <b>${esc((set && set.prefix) || '—')}</b> · ${items.length} file(s) · ${faculty.length} faculty in charge</p></div>
+  <div class="card">
+    <div class="card-head"><h3>${rows.length} file${rows.length === 1 ? '' : 's'}</h3>
+      <div class="search-box">${icon('search')}<input placeholder="Search file, number or faculty..." value="${esc(state.nfSearch || '')}" data-input="nf-search"></div></div>
+    ${rows.length ? `<div class="table-wrap"><table class="tbl"><thead><tr><th>S.No</th><th>Name of the File</th><th>File Number</th><th>Remarks</th><th>Faculty</th>${can ? '<th></th>' : ''}</tr></thead><tbody>
+      ${rows.map(x => `<tr><td>${x.no}</td><td style="width:24%;min-width:180px"><b>${esc(x.name)}</b></td><td style="white-space:nowrap">${esc(x.code)}</td><td class="small" style="white-space:pre-line;width:44%;min-width:260px">${esc(x.remarks)}</td><td style="width:16%;min-width:120px"><span class="badge b-blue" style="white-space:normal;line-height:1.4">${esc(x.faculty || '—')}</span></td>
+        ${can ? `<td style="white-space:nowrap;width:110px;padding-right:18px"><div class="actions"><button class="act" title="Edit" data-action="nf-edit" ${ids} data-id="${x.id}">${icon('edit')}</button><button class="act del" title="Delete" data-action="nf-del" ${ids} data-id="${x.id}">${icon('trash')}</button></div></td>` : ''}</tr>`).join('')}
+    </tbody></table></div>` : `<div class="empty">${icon('archive')}<h3>${items.length ? 'No files match your search' : `No NAAC files allotted yet for ${esc(dept.name)}`}</h3>${!items.length && can ? `<p class="muted">Set the coordinator and file number prefix, then add each file with the faculty in charge.</p><button class="btn primary" data-action="nf-add" ${ids}>${icon('plus')} Add File</button>` : ''}</div>`}
+  </div>`;
+}
+function naacFileForm(school, dept, id) {
+  const set = naacSet(school, dept, true), x = id ? set.items.find(r => r.id === id) : null;
+  const next = set.items.length + 1;
+  openModal({
+    title: `${x ? 'Edit' : 'Add'} NAAC File – ${esc(dept.name)}`, size: 'lg',
+    body: `<div class="form-grid">
+      <div class="field" style="grid-column:1/-1"><label>Name of the File</label><input name="name" value="${esc(x ? x.name : '')}" required></div>
+      <div class="field"><label>File Number</label><input name="code" value="${esc(x ? x.code : set.prefix + String(next).padStart(3, '0'))}"></div>
+      <div class="field"><label>Faculty in charge</label><input name="faculty" list="nfFaculty" value="${esc(x ? x.faculty : '')}"><datalist id="nfFaculty">${[...new Set(set.items.map(r => r.faculty).filter(Boolean))].map(f => `<option value="${esc(f)}">`).join('')}</datalist></div>
+      <div class="field" style="grid-column:1/-1"><label>Remarks – what the file should contain (one point per line)</label><textarea name="remarks" rows="8">${esc(x ? x.remarks : '')}</textarea></div></div>`,
+    footer: saveFooter(x ? 'Save Changes' : 'Add File'),
+    onSave: () => {
+      const v = formValues($('#modal'));
+      if (!v.name) return toast('Please enter the name of the file', 'err');
+      if (x) Object.assign(x, v); else set.items.push({ id: Store.uid('nf'), no: next, ...v });
+      Store.save(); closeModal(); rerender(); toast(x ? 'File updated' : 'File added');
+    },
+  });
+}
+function naacMetaForm(school, dept) {
+  const set = naacSet(school, dept, true);
+  openModal({
+    title: `NAAC Files – ${esc(dept.name)}`,
+    body: `<div class="form-grid">
+      <div class="field"><label>NAAC Files Co-ordinator</label><input name="coordinator" value="${esc(set.coordinator || '')}"></div>
+      <div class="field"><label>File number prefix</label><input name="prefix" value="${esc(set.prefix || '')}" placeholder="RCAS/BVC/STU/"></div>
+      <div class="field" style="grid-column:1/-1"><label>Signatories (comma separated)</label><input name="signatories" value="${esc((set.signatories || []).join(', '))}"></div>
+      <label class="small" style="grid-column:1/-1"><input type="checkbox" name="renumber"> Renumber all files with this prefix (001, 002, …)</label></div>`,
+    footer: saveFooter(),
+    onSave: () => {
+      const v = formValues($('#modal'));
+      set.coordinator = v.coordinator; set.signatories = v.signatories.split(',').map(s => s.trim()).filter(Boolean);
+      if (v.renumber) { set.prefix = v.prefix; set.items.forEach((x, i) => { x.no = i + 1; x.code = v.prefix + String(i + 1).padStart(3, '0'); }); }
+      else set.prefix = v.prefix;
+      Store.save(); closeModal(); rerender(); toast('Saved');
+    },
+  });
+}
+const NF_DOC_CSS = `.nf-page{font-family:"Times New Roman",Times,serif;font-size:10.5pt;color:#000}
+.nf-page .lh{text-align:center;margin:0 0 10px}.nf-page .lh img{width:72%;max-width:520px;height:auto}.nf-page .lh-text{font-weight:bold;font-size:14pt}
+.nf-page .hd{font-weight:bold;margin:2px 0}.nf-page .c{text-align:center}
+.nf-page table{width:100%;border-collapse:collapse;margin-top:6px}.nf-page th,.nf-page td{border:1px solid #000;padding:4px 5px;vertical-align:top;text-align:left}
+.nf-page th{font-weight:bold}.nf-page td.r{white-space:pre-line}.nf-page tr{page-break-inside:avoid}
+.nf-page table.sign td{border:0;font-weight:bold;padding-top:50px}`;
+function naacDocHTML(school, dept, mode) {
+  const set = naacSet(school, dept), tb = mode === 'word' ? ' border="1" cellspacing="0" cellpadding="5"' : '';
+  const sig = set.signatories && set.signatories.length ? set.signatories : ['ASSOCIATE DEAN', 'DEAN'];
+  return `<div class="nf-page">${mode === 'word' ? `<div class="lh"><div class="lh-text">${esc(D().settings.institution)}</div></div>` : letterheadHTML(mode)}
+    <p class="hd c">${esc(school.name.toUpperCase())}</p>
+    <p class="hd">${esc(dept.name.toUpperCase())}</p><p class="hd">LIST OF NAAC FILES</p>
+    <p class="hd">NAAC FILES CO-ORDINATOR: ${esc(set.coordinator || '')}</p>
+    <table${tb}><thead><tr><th style="width:6%">S. No</th><th style="width:20%">Name of the File</th><th style="width:13%">File Number</th><th>Remarks</th><th style="width:13%">Name of the Faculty</th><th style="width:11%">Signature of the Faculty</th></tr></thead>
+    <tbody>${set.items.map(x => `<tr><td>${x.no}</td><td>${esc(x.name)}</td><td>${esc(x.code)}</td><td class="r">${esc(x.remarks).replace(/\n/g, '<br>')}</td><td>${esc(x.faculty)}</td><td>&nbsp;</td></tr>`).join('')}</tbody></table>
+    <table class="sign"><tr>${sig.map((s, i) => `<td style="text-align:${i === 0 ? 'left' : i === sig.length - 1 ? 'right' : 'center'}">${esc(s)}</td>`).join('')}</tr></table></div>`;
+}
+function naacFileName(dept) { return 'NAAC_Files_' + slug(dept.name); }
+function naacPrint(school, dept) {
+  const f = document.createElement('iframe');
+  f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
+  document.body.appendChild(f);
+  const d = f.contentDocument; d.open();
+  d.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(naacFileName(dept))}</title><style>@page{size:A4;margin:12mm 12mm}body{margin:0}${NF_DOC_CSS}thead{display:table-header-group}</style></head><body>${naacDocHTML(school, dept, 'print')}</body></html>`);
+  d.close();
+  setTimeout(() => { f.contentWindow.focus(); f.contentWindow.print(); setTimeout(() => f.remove(), 3000); }, 500);
+}
+function naacWord(school, dept) {
+  const html = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word"><head><meta charset="utf-8"><style>@page{size:21cm 29.7cm;margin:1.5cm}${NF_DOC_CSS}</style></head><body>${naacDocHTML(school, dept, 'word')}</body></html>`;
+  downloadBlob(html, naacFileName(dept) + '.doc', 'application/msword'); toast('Word document downloaded');
 }
 
 function pageIQACModule(id) {
@@ -437,7 +638,7 @@ function pageIQACModule(id) {
   const rows = (D().records[id] || []).filter(r => !q || Object.values(r).join(' ').toLowerCase().includes(q));
   const label = k => (mod.fields.find(f => f[0] === k) || [k, k])[1];
   const cell = (k, v) => k === 'status' ? badge(v) : /date|due/.test(k) ? fmtDate(v) : k === 'score' && v !== '' ? v + '%' : esc(v || '—');
-  return `${pageHead(mod.name, mod.desc, `${id === 'meetings' ? `<a class="btn" href="#/mom">${icon('message')} Generate MoM</a>` : ''}<button class="btn primary" data-action="rec-add" data-mod="${id}">${icon('plus')} Add New</button>`, `<a href="#/iqac">IQAC</a>${icon('chevronRight')}<span>${mod.name}</span>`)}
+  return `${pageHead(mod.name, mod.desc, `${id === 'meetings' ? `<a class="btn" href="#/mom">${icon('message')} Generate MoM</a>` : ''}<button class="btn primary" data-action="rec-add" data-mod="${id}">${icon('plus')} Add New</button>`, `<a href="#/iqac/dashboard">IQAC</a>${icon('chevronRight')}<span>${mod.name}</span>`)}
   <div class="card">
     <div class="card-head"><h3>${rows.length} record${rows.length === 1 ? '' : 's'}</h3>
       <div class="search-box">${icon('search')}<input placeholder="Search records..." value="${esc(state.recSearch)}" data-input="rec-search"></div></div>
@@ -1052,11 +1253,24 @@ function pageSettings() {
       <div class="field"><label>Default Academic Year</label><select name="ay">${options(ACADEMIC_YEARS, D().settings.ay)}</select></div>
       <button class="btn primary" data-action="inst-save">${icon('check')} Save</button></div></div>
   </div>
+  ${Session.get().role === 'Administrator' ? `<div class="grid-2" style="margin-bottom:18px">
+    <div class="card"><div class="card-head"><h3>${icon('building')} Schools &amp; Departments</h3><span class="muted small">${D().settings.schools.length} school(s)</span></div>
+      <p class="muted" style="margin-top:0">Shown in IQAC → Department Reports. Write each school on its own line, with its departments under it starting with “-”.</p>
+      <div class="field"><textarea id="schoolsText" rows="10" style="font-family:inherit" placeholder="Design, Media and Communication&#10;- Department of Visual Communication&#10;- Department of Fashion Design">${esc(schoolsText(D().settings.schools))}</textarea></div>
+      <button class="btn primary" data-action="schools-save">${icon('check')} Save Schools</button></div>
+    <div class="card"><div class="card-head"><h3>${icon('file')} Report Types &amp; Assignment</h3></div>
+      <p class="muted" style="margin-top:0">Who prepares each report. Only the assigned person (and administrators) can create it.</p>
+      ${D().settings.reportTypes.map(t => `<div class="form-grid" style="align-items:end;margin-bottom:8px"><div class="field"><label>${esc(t.name)}</label><select data-change="rt-assign" data-id="${t.id}">${D().users.filter(u => u.status !== 'Inactive').map(u => `<option value="${u.id}" ${u.id === t.assignee ? 'selected' : ''}>${esc(u.name)}${u.designation ? ' – ' + esc(u.designation) : ''}</option>`).join('')}</select></div>
+        <div class="field">${t.id === 'mom' ? '<span class="muted small">Built-in (MoM Generator)</span>' : `<button class="btn" data-action="rt-del" data-id="${t.id}">${icon('trash')} Remove</button>`}</div></div>`).join('')}
+      <div class="form-grid" id="rtForm" style="align-items:end;margin-top:12px"><div class="field"><label>New report type</label><input name="name" placeholder="e.g. Event Report"></div><div class="field"><button class="btn" data-action="rt-add">${icon('plus')} Add</button></div></div>
+      <p class="small muted" style="margin-bottom:0">Add staff in <a href="#/users">Users &amp; Roles</a> to assign reports to them.</p></div>
+  </div>` : ''}
   <div class="card" style="margin-bottom:18px"><div class="card-head"><h3>${icon('sparkle')} AI Assistant (MoM writing)</h3>${aiEnabled() ? `<span class="badge b-green">Connected · ${esc(aiProviderLabel())}</span>` : '<span class="badge b-amber">Not connected</span>'}</div>
+    ${AI_SERVER.available ? `<p style="margin-top:0"><span class="badge b-green">ChatGPT is set up for everyone</span> No key needed — the portal's shared key (${esc(AI_SERVER.model)}) is used. A personal key below is optional.</p>` : ''}
     <p class="muted" style="margin-top:0">Lets the MoM Generator rewrite descriptions and regenerate discussions with AI. Paste an <b>OpenAI (ChatGPT) key</b> from platform.openai.com (starts with sk-proj- or sk-) or an <b>Anthropic (Claude) key</b> from platform.claude.com (starts with sk-ant-) — the provider is detected automatically and usage is billed to that account. The key is saved only in this browser and is not included in backups. Meeting text is sent to the chosen AI provider for processing.</p>
-    <div class="form-grid" id="aiForm" style="align-items:end"><div class="field"><label>API Key (OpenAI or Anthropic)</label><input name="key" type="password" autocomplete="off" placeholder="${aiEnabled() ? '•••••••• (saved — enter a new key to replace)' : 'sk-proj-...  or  sk-ant-...'}"></div>
-      <div class="field"><div class="btn-group"><button class="btn primary" data-action="ai-key-save">${icon('check')} Save Key</button>${aiEnabled() ? `<button class="btn" data-action="ai-key-test">${icon('refresh')} Test</button><button class="btn" data-action="ai-key-remove">${icon('trash')} Remove</button>` : ''}</div></div>
-      ${aiProvider() === 'openai' ? `<div class="field"><label>OpenAI Model</label><input name="model" value="${esc(aiOpenAIModel())}" placeholder="${OPENAI_DEFAULT_MODEL}"></div><div class="field"><button class="btn" data-action="ai-model-save">${icon('check')} Save Model</button></div>` : ''}</div></div>
+    <div class="form-grid" id="aiForm" style="align-items:end"><div class="field"><label>API Key (OpenAI or Anthropic)</label><input name="key" type="password" autocomplete="off" placeholder="${aiKey() ? '•••••••• (saved — enter a new key to replace)' : 'sk-proj-...  or  sk-ant-...'}"></div>
+      <div class="field"><div class="btn-group"><button class="btn primary" data-action="ai-key-save">${icon('check')} Save Key</button>${aiKey() ? `<button class="btn" data-action="ai-key-test">${icon('refresh')} Test</button><button class="btn" data-action="ai-key-remove">${icon('trash')} Remove</button>` : ''}</div></div>
+      ${aiKey() && aiProvider() === 'openai' ? `<div class="field"><label>OpenAI Model</label><input name="model" value="${esc(aiOpenAIModel())}" placeholder="${OPENAI_DEFAULT_MODEL}"></div><div class="field"><button class="btn" data-action="ai-model-save">${icon('check')} Save Model</button></div>` : ''}</div></div>
   <div class="card" style="margin-bottom:18px"><div class="card-head"><h3>${icon('folder')} Cloud Database (Supabase)</h3><span data-cloud-status class="badge ${Cloud.status === 'ok' ? 'b-green' : Cloud.status === 'error' ? 'b-red' : 'b-amber'}">${esc(Cloud.label() + (Cloud.error ? ' — ' + Cloud.error : ''))}</span></div>
     <p class="muted" style="margin-top:0">${!Cloud.available() ? 'Open the portal with <b>npm start</b> (or Start Portal.bat) to use the cloud database. Right now data is saved only in this browser.' : Cloud.status === 'off' ? 'Not set up yet. Add <b>SUPABASE_URL</b> and <b>SUPABASE_KEY</b> to the <b>.env</b> file in the portal folder, run <b>supabase/schema.sql</b> once in the Supabase SQL Editor, then restart <b>npm start</b>.' : 'Every change is saved automatically to Supabase (table <b>portal_data</b>) and to this browser.' + (Cloud.lastSync ? ' Last saved: ' + esc(new Date(Cloud.lastSync).toLocaleString()) + '.' : '')}</p>
     ${Cloud.available() && Cloud.status !== 'off' ? `<div class="btn-group"><button class="btn primary" data-action="cloud-push">${icon('upload')} Save to Cloud Now</button><button class="btn" data-action="cloud-pull">${icon('download')} Reload from Cloud</button></div>` : Cloud.available() ? `<button class="btn" data-action="cloud-retry">${icon('refresh')} Check Again</button>` : ''}</div>
@@ -1078,6 +1292,26 @@ function closeMenus(except) { $$('.dd-menu').forEach(m => { if (m.id !== except)
 function findSop(el) { return D().sops.find(s => s.id === el.dataset.id); }
 
 const Actions = {
+  'iqac-new-mom': el => {
+    const { school, dept } = orgFind(el.dataset.s, el.dataset.d); if (!school || !dept) return;
+    state.momCtx = { school: school.name, department: dept.name, back: `#/iqac/reports/${school.id}/${dept.id}/mom` };
+    state.mom = momBlank(); state.momAIRuns = 0; location.hash = '#/mom';
+  },
+  'iqac-open-mom': el => {
+    const x = D().moms.find(r => r.id === el.dataset.id); if (!x) return;
+    const s = D().settings, sc = s.schools.find(q => q.name === (x.school || s.school)), dp = sc && sc.departments.find(q => q.name === (x.department || s.department));
+    state.momCtx = { school: x.school || s.school, department: x.department || s.department, back: sc && dp ? `#/iqac/reports/${sc.id}/${dp.id}/mom` : '#/iqac/reports' };
+    state.mom = JSON.parse(JSON.stringify(x)); state.momAIRuns = 0; location.hash = '#/mom';
+  },
+  'iqac-word-mom': el => { const x = D().moms.find(r => r.id === el.dataset.id); if (x) momDownloadWord(x); },
+  'iqac-print-mom': el => { const x = D().moms.find(r => r.id === el.dataset.id); if (x) momPrint(x); },
+  'nf-add': el => { const { school, dept } = orgFind(el.dataset.s, el.dataset.d); if (dept) naacFileForm(school, dept); },
+  'nf-edit': el => { const { school, dept } = orgFind(el.dataset.s, el.dataset.d); if (dept) naacFileForm(school, dept, el.dataset.id); },
+  'nf-meta': el => { const { school, dept } = orgFind(el.dataset.s, el.dataset.d); if (dept) naacMetaForm(school, dept); },
+  'nf-print': el => { const { school, dept } = orgFind(el.dataset.s, el.dataset.d); if (dept) naacPrint(school, dept); },
+  'nf-word': el => { const { school, dept } = orgFind(el.dataset.s, el.dataset.d); if (dept) naacWord(school, dept); },
+  'nf-del': el => { const { school, dept } = orgFind(el.dataset.s, el.dataset.d); const set = dept && naacSet(school, dept); const x = set && set.items.find(r => r.id === el.dataset.id); if (!x) return;
+    confirmDialog(`Delete the file “${esc(x.name)}”?`, () => { set.items = set.items.filter(r => r !== x); naacRenumber(set); Store.save(); rerender(); toast('File deleted'); }); },
   'go': el => { closeModal(); location.hash = el.dataset.href; },
   'modal-close': () => closeModal(),
   'modal-save': () => state.modalSave && state.modalSave(),
@@ -1086,11 +1320,15 @@ const Actions = {
   'sso': async () => { if (await Auth.check()) return toast('Please log in with your email and the portal password', 'err'); const u = D().users[0]; login({ id: u.id, name: u.name, email: u.email, role: u.role }, false); },
   'logout': () => { Session.clear(); shellMounted = false; location.hash = '#/login'; route(); },
   'toggle-sidebar': () => $('#sidebar').classList.toggle('open'),
-  'toggle-sop-menu': () => {
-    if (!location.hash.startsWith('#/sop')) { state.sopCollapsed = false; location.hash = '#/sop/formats'; return; }
-    state.sopCollapsed = !state.sopCollapsed;
-    const sub = $('.subnav'); sub.classList.toggle('hidden', state.sopCollapsed); sub.previousElementSibling.classList.toggle('open', !state.sopCollapsed);
+  'toggle-menu': el => {
+    const id = el.dataset.id, n = NAV.find(x => x.id === id);
+    if (!location.hash.startsWith('#/' + id)) { state.navCollapsed[id] = false; location.hash = n.children[0].href || `#/${id}/${n.children[0].id}`; return; }
+    state.navCollapsed[id] = !state.navCollapsed[id];
+    const sub = $(`.subnav[data-menu="${id}"]`); sub.classList.toggle('hidden', state.navCollapsed[id]); el.classList.toggle('open', !state.navCollapsed[id]);
   },
+  'school-pick': el => { state.iqacSchool = el.dataset.id; localStorage.setItem(SCHOOL_KEY, el.dataset.id); rerender(); },
+  'school-view': el => { state.schoolView = el.dataset.v; rerender(); },
+  'school-continue': () => { const s = selectedSchool(); if (!s) return toast('Please select a school', 'err'); location.hash = '#/iqac/school'; },
   'toggle-dd': el => { const m = $('#' + el.dataset.target); const willOpen = m.classList.contains('hidden'); closeMenus(); m.classList.toggle('hidden', !willOpen); },
   'help': () => openModal({
     title: 'Help & Support',
@@ -1218,6 +1456,21 @@ const Actions = {
     DEPARTMENTS = st.departments;
     Store.save(); rerender(); toast('Settings saved');
   },
+  'schools-save': () => {
+    const st = D().settings, list = parseSchoolsText($('#schoolsText').value, st.schools);
+    if (!list.length) return toast('Add at least one school', 'err');
+    st.schools = list;
+    allDepartmentNames(st).forEach(n => { if (!st.departments.includes(n)) st.departments.push(n); });
+    DEPARTMENTS = st.departments;
+    Store.save(); rerender(); toast(`${list.length} school(s), ${list.reduce((n, s) => n + s.departments.length, 0)} department(s) saved`);
+  },
+  'rt-add': () => {
+    const name = formValues($('#rtForm')).name.trim(); if (!name) return toast('Type the report name', 'err');
+    const st = D().settings; if (st.reportTypes.some(t => t.name.toLowerCase() === name.toLowerCase())) return toast('That report type already exists', 'err');
+    st.reportTypes.push({ id: Store.uid('rt'), name, desc: '', icon: 'file', assignee: Session.get().id || 'u1' });
+    Store.save(); rerender(); toast(`“${name}” added`);
+  },
+  'rt-del': el => { const st = D().settings, t = st.reportTypes.find(r => r.id === el.dataset.id); if (!t) return; confirmDialog(`Remove the report type “${esc(t.name)}”?`, () => { st.reportTypes = st.reportTypes.filter(r => r.id !== t.id); Store.save(); rerender(); toast('Report type removed'); }); },
   'cloud-push': async el => { el.disabled = true; const ok = await Cloud.push(true); el.disabled = false; if (ok) { toast('All data saved to Supabase'); rerender(); } },
   'cloud-pull': () => confirmDialog('Replace the data in this browser with the data saved in Supabase?', async () => { const ch = await Cloud.pull({ force: true }); toast(ch ? 'Loaded data from Supabase' : (Cloud.error || 'Nothing to load'), ch ? 'ok' : 'err'); rerender(); }),
   'cloud-retry': async () => { await Cloud.pull(); rerender(); toast(Cloud.status === 'ok' ? 'Connected to Supabase' : Cloud.status === 'off' ? 'Supabase is not set up in .env yet' : Cloud.error, Cloud.status === 'ok' ? 'ok' : 'err'); },
@@ -1238,11 +1491,14 @@ Object.assign(Actions, MomActions);
 const InputHandlers = {
   'sop-search': v => { state.sopSearch = v; },
   'rec-search': v => { state.recSearch = v; },
+  'school-search': v => { state.schoolSearch = v; },
+  'nf-search': v => { state.nfSearch = v; },
   'repo-search': v => { state.repoSearch = v; },
   'user-search': v => { state.userSearch = v; },
   'version-search': v => { state.versionSearch = v; },
 };
 const ChangeHandlers = {
+  'rt-assign': el => { const t = D().settings.reportTypes.find(r => r.id === el.dataset.id); if (!t) return; t.assignee = el.value; Store.save(); toast(`${t.name} assigned to ${userName(el.value)}`); rerender(); },
   'ay': el => { D().settings.ay = el.value; Store.save(); toast(`Academic year set to ${el.value}`); },
   'sop-status': el => { state.sopStatus = el.value; rerender(); },
   'dept-filter': el => { state.deptFilter = el.value; rerender(); },
@@ -1299,3 +1555,4 @@ window.addEventListener('hashchange', route);
 Store.load();
 route();
 if (Session.get()) Cloud.pull().then(changed => { if (changed) rerender(); });
+aiCheckServer().then(ok => { if (ok && Session.get() && /^#\/(mom|settings)/.test(location.hash)) rerender(); });

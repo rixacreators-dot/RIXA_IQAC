@@ -12,7 +12,7 @@ const INSTITUTION = {
 
 const DEFAULTS = {
   institution: 'Rathinam Global (Deemed to be University)',
-  school: 'School of Fashion Design, Media and Performing Arts',
+  school: 'Design, Media and Communication',
   department: 'Department of Visual Communication',
   departments: ['Department of Visual Communication', 'IQAC Cell'],
   signatories: ['HOD', 'Dean', 'REGISTRAR'],
@@ -97,6 +97,51 @@ function sopContent(title) {
   };
 }
 
+/* ---------- NAAC File Allotment: files kept by each department and the faculty in charge ---------- */
+/* [name of the file, remarks (one line per point), faculty] — file number = prefix + S.No */
+const VISCOM_NAAC_FILES = [
+  ['Department Profile & Sanctioned Order List', 'Department Profile should be updated every year mentioning the achievement of the department (staff and students – summary), results, admission, placement, events organized etc. (within two pages).\nSanctioned Order List: University approval copy for the course (from CPA to PA); if there is an increase in intake, the same to be added to the file.\nAlso, NIRF ranking, NAAC and Autonomous certificate should be maintained in the file.', 'G GAYATHRI'],
+  ['Board of Studies & Academic Advisory Committee, Syllabus & Curriculum, Panel of Examiners, Revision Made, Summary of Feedback from Alumni, Students, Staff, Employers regarding Curriculum change', 'BoS file should contain the following:\n1. List of BoS members\n2. List of Academic Advisory Committee\n3. Revision Summary\n4. Feedback summary (Alumni, Employer, Students, Staff)\n5. Inviting letter copy – Academic Advisory, BoS\n6. Minutes of Meeting – Academic Advisory, BoS\n7. Thanks Letter – Members of Academic Advisory, BoS', 'ATHREYA'],
+  ['MoU', 'List of MoU Signed\nCopy of MoU\nFollow-up action regarding MoU, outcome of the MoU\nRenewal of MoU', 'G GAYATHRI'],
+  ['Visitors Book & Guest Profile', 'Visitors Book – Receive the comments, particulars of each and every guest visiting the department.\nProfile of Guest visiting the Department for Guest Lecture, Seminar, Workshop, Conference, BoS, Academic Advisory etc.\nList of Guest Visited – Semester Wise Consolidation signed by Principal', 'ATHREYA'],
+  ['Stock Register & Equipment List – Invoices', 'Stock Register: all the equipment should be entered in the stock register (Recurring / Non-recurring).\nList of equipment in each lab to be maintained with invoices.\nEquipment status is to be maintained.\nEquipment service particulars to be maintained.', 'JOMON CJ'],
+  ['Department Publications', 'Department publications:\n1. Proceedings with ISBN\n2. Proceedings without ISBN\n3. Newsletter / Magazine by department\n4. Souvenir released during Technical Symposium\n5. Books published by Department Staff\nYearly Consolidated List needs to be maintained', 'KAILASH'],
+  ['Proctorial Record / Green Card', 'Tutor has to maintain the Proctorial card and update the details as and when.\nOnce the batch finishes, the HoD has to collect the Proctorial card and keep it in safe custody.\nWhenever there is a tutor change, the HoD has to receive the Proctorial Card and hand over the same to the corresponding tutor.', 'KRUBA'],
+  ['Admission – Nominal Roll, Drop out, Community Wise Count, Re-Admission / Transfer / Discontinued List / Degree Completion / Fee Concession / Scholarship / Other State / Students Categorization', '1. Nominal Roll: List of students admitted\n2. Discontinued / Drop out – Students discontinued list – semester wise needs to be maintained\n3. Community Wise Count – Community Wise Count of the students for each batch\n4. Re-Admission – List of Students Re-admitted\n5. Transfer – University Communication, Subject Exception, List of Transferred students\n6. Degree Completion – List of students who completed the Degree & year of completion\n7. Fee Concession – Students with Management Fee concession, Merit Scholarship, SC / ST Scholarship / other Scholarship\n8. Student Categorization – Students with Tamil / English Medium, Other Language, Other State', 'KRUBA'],
+  ['Time Table & Workload', 'Timetable & Workload:\n1. Faculty requirement particulars\n2. Workload & Time Table – Format 1 to 8\n3. Lab Timetable\n4. Allied Department request proforma\n5. Elective suggestion obtained from students', 'KRUBA'],
+  ['Staff Meeting Record (Department)', 'Circular for Department Staff Meeting\nMinutes of Meeting of Department Staff Meeting\nAction Taken Report – Staff Meeting – Follow-up', 'VIGNESH'],
+  ['Department Calendar & Activities Conducted & Press Coverage', 'Department Calendar: In the beginning of every semester, Head of the Department in consultation with department staff members has to prepare the Department Calendar creating the provision for conducting Guest Lecture, Seminar, Workshop, Conference, Add-on Course, Value-Added Course, Certificate Course etc.\nActivities Conducted: At the end of every semester, the summary of events organized by the department needs to be placed in the file.\nPress Coverage: If any press coverage or social media coverage happened, the same to be kept in the file.', 'SARAVANAN'],
+  ['Department Accounts & Budget', 'Department Accounts & Budget: utilization of budgeted amount for GL, Seminar, Workshop, Conference, Certificate course should be kept in file.', 'KAILASH'],
+  ['Research & Consultancy (List of Ph.D. Guides, List of Faculty doing Ph.D., List of Projects Applied, List of Consultancy Applied)', 'List of Ph.D. Guides (Guide Recognition copy to be maintained)\nList of Faculty doing Ph.D. (University registration copy to be maintained)\nList of Projects Applied / On-going / Completed (Communication from Agency to be maintained)\nList of Consultancy Applied / On-going / Completed (Communication from Agency to be maintained)\nStatement of Submission of Bills, Report need to be maintained.', 'G GAYATHRI'],
+  ['Books, Journals, Magazines in Library', 'List of Books in the Library for the Department\nNewly added Books in the library for the department\nJournals / Magazines subscribed in the library', 'JOMON CJ'],
+  ['Result Analysis, Galley, Internal Marks, Exam Timetable, Arrear List', 'ESE Result Analysis, ESE Galley, Internal Marks, ESE Timetable, Arrears List should be kept in this file.\nFor each semester the above details need to be kept.\nCIA Test related particulars should be kept in the Class Advisor file.', 'VIGNESH'],
+  ['Staff Profile', 'Each and every staff who joins the department should place their profile in the staff profile.\nIn the beginning of the year the updated profile should be kept and the old profile needs to be replaced.', 'KAILASH'],
+  ['Staff Conferences / Workshop / FDP / Symposium Attended / Presented', 'Certificate Copy to be kept in file.\nPaper Presented – Copy of Proceeding page to be kept in the file.\nSemester wise – Consolidated list needs to be maintained.', 'SARAVANAN'],
+  ['Class Advisor File – Monthly Attendance, CIA Test Consolidated, Lack of Attendance, Student Leave / OD Request, Medical Certificate', 'Nominal Roll\nCIA Marks Consolidated\nModel Marks Consolidated\nLack of Attendance, Monthly Attendance, Student Leave / OD / Medical Certificate', 'CLASS ADVISOR (to be maintained in a single file) – RISWAN'],
+  ['Co-curricular & Extracurricular List & Other Language', 'List of students enrolled in Clubs, NSS, other associations (to be prepared by Class Advisor).\nGrade / Score awarded to the Extra-Curricular / Extension Activity needs to be maintained.', 'UDAYKUMAR'],
+  ['Tutor Ward – Student Representative List', 'List of Wards assigned to Tutor – whenever a staff changes, the update to be made with the approval of HoD & Principal.\nList of Class Representatives – to be updated every semester.', 'VISHAL MITHRAN'],
+  ['Student Participation in Other College / External Events', 'Certificates of the students who participate in the external events need to be maintained.\nConsolidated list – semester wise participation & winners need to be maintained.', 'UDAYKUMAR'],
+  ['Attendance – Semester Attendance Proforma', 'Class Advisor has to maintain the Proforma of Attendance as per the format recommended by the Controller of Examinations.\nProforma I to V needs to be maintained for all the classes.\nEvery month, lack of attendance list to be generated from ERP and the same to be notified to parents.', 'RISWAN'],
+  ['Bridge Course – Remedial Course – Post Admission Test', 'List of students attended and the Post Admission Test – Marks and the Analysis\nBridge Course time table\nPPT material of the Bridge Course\nRemedial Course timetable, attendance for the remedial class for CIA Test failed, ESE failed students', 'SARAVANAN'],
+  ['Placement Details (No. placed / Order copy) – Higher Studies, Job Goers – Training', 'List of students registered for placement, higher studies and other.\nList of students attended interview in companies and got offer.\nList of Part-time job goers.\nPlacement Training Assessment Score, Training Attendance particulars.\nFeedback by students for the Placement Training & Placement Drive.\nList of Companies Visited for the department.', 'VISHAL MITHRAN – 3rd year Class Advisor'],
+  ['Prominent Alumni List', 'List of alumni and their current details – Working, Position.', 'KRUBA'],
+  ['Tour & IV – Internship', 'Tour & Industrial Visit – Permission letter issued by the Industry, Report by the Students, Report by the Staff and Feedback by the Industry.\nInternship – List of Students attended the Internship, Company Particulars, Internship Report, Feedback by the Industry, Company List contacted by the HoD and the Response.', 'RISHWAN'],
+  ['Feedback', 'Feedback received from the students through ERP / Form.\nAnalysis of the Feedback.\nCurriculum Feedback and the Analysis, Employers Feedback and the Analysis, Alumni Feedback and the Analysis, Parents Feedback and the Analysis.', 'VIGNESH'],
+  ['Discipline Action Taken (Students List)', 'List of students suspended, action taken with suspension order.', 'UDAYKUMAR'],
+  ['Class Alteration Register', 'ERP Generated Report is accepted. HoD Sign is required.\nMonthly Class Alteration report should be kept in file.\nSoft Copy of class alteration should be kept forever.', 'RISHWAN'],
+  ['Leave / Permission / On-Duty', 'Leave, Permission, On-Duty availed particulars entered in the register.\nFor On-Duty – Attendance certificate should be maintained in the file.\nConsolidated Leave availed, permission utilized, on-duty particulars to be maintained for each semester.', 'VIGNESH'],
+  ['Course File – Lesson Plan, Assignment, Seminar, Study Material, Question Bank, Question Paper – CIA', 'As per SOP – Course file of the staff to be maintained (as a whole) for a minimum of 1 year in the department. No need to split the content.\nSoft copy of Lesson Plan with topics covered to be maintained.\nSession Wise Outline needs to be maintained.', 'RISHWAN – SUBJECT STAFF'],
+  ['Letters Sent to Parents / Phone Message / PT Interaction', 'A copy of the letter sent to parents – lack of attendance, marks sent and other communications.\nPhone call information regarding absence in a day / hour.\nParents Interaction via PTA Meeting.', 'VISHAL MITHRAN'],
+  ['Value Added Course', 'Time Table & Schedule', 'ATHREYA'],
+  ['Audit File', 'Internal Audit, Peer Learning & External Audit', 'ATHREYA'],
+];
+function naacKey(school, dept) { return school + ' | ' + dept; }
+function naacFileSet(prefix, list = [], coordinator = '') {
+  return { prefix, coordinator, signatories: ['ASSOCIATE DEAN', 'DEAN'],
+    items: list.map(([name, remarks, faculty], i) => ({ id: 'nf' + (i + 1), no: i + 1, name, code: prefix + String(i + 1).padStart(3, '0'), remarks, faculty })) };
+}
+function seedNaacFiles() { return { [naacKey(DEFAULTS.school, DEFAULTS.department)]: naacFileSet('RCAS/BVC/STU/', VISCOM_NAAC_FILES, 'G. GAYATHRI') }; }
+
 /* Fresh, empty data set — only the administrator account exists */
 function buildSeed() {
   const metrics = {};
@@ -104,14 +149,85 @@ function buildSeed() {
   const records = {};
   IQAC_MODULES.forEach(m => { records[m.id] = []; });
   return {
-    sops: [], metrics, records, moms: [],
+    sops: [], metrics, records, moms: [], naacFiles: seedNaacFiles(),
     users: [{ id: 'u1', ...DEFAULTS.admin, dept: DEFAULTS.department, status: 'Active' }],
     repo: [], nba: [], aqar: [], notifications: [],
     settings: {
       ay: 'AY 2025 – 2026', institution: DEFAULTS.institution, school: DEFAULTS.school, department: DEFAULTS.department,
       departments: [...DEFAULTS.departments], signatories: [...DEFAULTS.signatories], letterhead: null,
+      schools: seedSchools(), reportTypes: DEFAULT_REPORT_TYPES.map(r => ({ ...r })),
     },
   };
+}
+
+/* ---------- Schools → Departments, and report types with their assignee ---------- */
+const DEFAULT_REPORT_TYPES = [
+  { id: 'mom', name: 'MoM Report', desc: 'Minutes of department meetings in the IQAC format', icon: 'message', assignee: 'u1' },
+  { id: 'naacfiles', name: 'NAAC File Allotment', desc: 'NAAC files, file numbers and the faculty in charge of each', icon: 'archive', assignee: 'u1' },
+];
+/* The university's schools (in website order); icon + tint for the Select School cards */
+const OLD_SCHOOL_NAMES = ['School of Fashion Design, Media and Performing Arts'];
+const SCHOOL_LIST = [
+  { name: 'Computer Science and Engineering', icon: 'laptop', color: '#6d4fd8', bg: '#f1edfd' },
+  { name: 'Artificial Intelligence and Computing Engineering', icon: 'settings', color: '#2563eb', bg: '#eaf1fe' },
+  { name: 'Applied Engineering and Technology', icon: 'barChart', color: '#16a34a', bg: '#e8f7ee' },
+  { name: 'School of Law', icon: 'scale', color: '#d97706', bg: '#fdf3e3' },
+  { name: 'School of Business Administration', icon: 'briefcase', color: '#db2777', bg: '#fdecf3' },
+  { name: 'School of Commerce', icon: 'cart', color: '#0284c7', bg: '#e6f4fb' },
+  { name: 'Basic and Applied Sciences', icon: 'book', color: '#7c3aed', bg: '#f1edfd' },
+  { name: 'School of Liberal Arts', icon: 'globe', color: '#0d9488', bg: '#e5f6f4' },
+  { name: 'Design, Media and Communication', icon: 'palette', color: '#c026d3', bg: '#fbeafd' },
+  { name: 'Psychology and Behavioural Sciences', icon: 'brain', color: '#0f9f8f', bg: '#e4f7f4' },
+];
+function schoolStyle(name) { return SCHOOL_LIST.find(x => x.name.toLowerCase() === String(name).toLowerCase()) || { icon: 'building', color: '#1f5fd6', bg: '#eef4fe' }; }
+function seedSchools() {
+  return SCHOOL_LIST.map((x, i) => x.name === DEFAULTS.school
+    ? { id: 's1', name: x.name, departments: [{ id: 'd1', name: DEFAULTS.department }] }
+    : { id: 'sc' + (i + 1), name: x.name, departments: [] });
+}
+/* One-time move to the 10-school list: rename the old Viscom school (and the MoMs / NAAC files filed under it), add missing schools */
+function migrateSchools(data) {
+  const s = data.settings, NEW = DEFAULTS.school;
+  OLD_SCHOOL_NAMES.forEach(OLD => {
+    const old = s.schools.find(x => x.name === OLD);
+    if (old) {
+      const clash = s.schools.find(x => x !== old && x.name.toLowerCase() === NEW.toLowerCase());
+      if (clash) { clash.departments.forEach(d => { if (!old.departments.some(o => o.name === d.name)) old.departments.push(d); }); s.schools = s.schools.filter(x => x !== clash); }
+      old.name = NEW;
+    }
+    (data.moms || []).forEach(m => { if (m.school === OLD) m.school = NEW; });
+    if (s.school === OLD) s.school = NEW;
+    const nf = data.naacFiles || {};
+    Object.keys(nf).forEach(k => { if (k.startsWith(OLD + ' | ')) { const nk = NEW + k.slice(OLD.length); if (!nf[nk]) nf[nk] = nf[k]; delete nf[k]; } });
+  });
+  SCHOOL_LIST.forEach((x, i) => { if (!s.schools.some(y => y.name.toLowerCase() === x.name.toLowerCase())) s.schools.push({ id: 'sc' + (i + 1), name: x.name, departments: [] }); });
+  const pos = n => { const i = SCHOOL_LIST.findIndex(x => x.name.toLowerCase() === n.toLowerCase()); return i < 0 ? 99 : i; };
+  s.schools.sort((a, b) => pos(a.name) - pos(b.name));
+}
+/* "School" lines with "- Department" lines under them → schools[], keeping ids of names that already exist */
+function parseSchoolsText(text, old = []) {
+  const out = []; let cur = null; let n = 0;
+  const uid = p => p + Date.now().toString(36) + (n++).toString(36);
+  for (const raw of text.split('\n')) {
+    const line = raw.trim(); if (!line) continue;
+    const isDept = /^[-•*–]\s*/.test(line) || /^\s+/.test(raw);
+    const name = line.replace(/^[-•*–]\s*/, '').trim(); if (!name) continue;
+    if (!isDept || !cur) {
+      const prev = old.find(s => s.name.toLowerCase() === name.toLowerCase());
+      cur = { id: prev ? prev.id : uid('s'), name, departments: [] }; out.push(cur);
+      if (isDept) { cur.name = 'General'; cur.departments.push({ id: uid('d'), name }); }
+      continue;
+    }
+    const prevS = old.find(s => s.id === cur.id), prevD = prevS && prevS.departments.find(d => d.name.toLowerCase() === name.toLowerCase());
+    cur.departments.push({ id: prevD ? prevD.id : uid('d'), name });
+  }
+  return out;
+}
+function schoolsText(schools) { return schools.map(s => [s.name, ...s.departments.map(d => '- ' + d.name)].join('\n')).join('\n\n'); }
+function allDepartmentNames(s) {
+  const names = []; (s.schools || []).forEach(x => x.departments.forEach(d => { if (!names.includes(d.name)) names.push(d.name); }));
+  (s.departments || []).forEach(d => { if (!names.includes(d)) names.push(d); });
+  return names;
 }
 
 function iso(d) { return d.toISOString().slice(0, 10); }
@@ -131,7 +247,11 @@ const Store = {
     for (const k of ['school', 'department', 'institution']) if (!s[k]) s[k] = DEFAULTS[k];
     if (!s.departments || !s.departments.length) s.departments = [...DEFAULTS.departments];
     if (!s.signatories) s.signatories = [...DEFAULTS.signatories];
+    if (!Array.isArray(s.schools) || !s.schools.length) s.schools = [{ id: 's1', name: s.school, departments: [{ id: 'd1', name: s.department }] }];
+    if (!Array.isArray(s.reportTypes)) s.reportTypes = [];
+    DEFAULT_REPORT_TYPES.forEach(r => { if (!s.reportTypes.some(x => x.id === r.id)) s.reportTypes.push({ ...r }); });
     if (!this.data.moms) this.data.moms = [];
+    if (s.schoolsV !== 2) { migrateSchools(this.data); s.schoolsV = 2; }
     DEPARTMENTS = s.departments;
     return this.data;
   },

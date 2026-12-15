@@ -456,3 +456,36 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 14px; }
 .rxa-logo { display: block; width: auto; max-width: 100%; object-fit: contain; }
 .logo-pill { display: inline-flex; align-items: center; background: #fff; border-radius: 10px; padding: 4px 10px; box-shadow: 0 1px 4px rgba(0,0,0,.18); }
 .login-brand { justify-content: center; }
+
+/* ---------- IQAC → Select School ---------- */
+.sel-head { display: flex; align-items: center; gap: 18px; margin-top: 14px; }
+.sel-head-ic { width: 72px; height: 72px; border-radius: 16px; background: #e9effb; color: var(--primary); display: grid; place-items: center; flex: none; }
+.sel-head-ic .i { width: 38px; height: 38px; }
+.sel-bar { display: flex; gap: 10px; align-items: center; margin: 8px 0 22px; }
+.sel-search { position: relative; flex: 1; }
+.sel-search .i { position: absolute; left: 16px; top: 15px; width: 20px; height: 20px; color: var(--text-3); }
+.sel-search input { width: 100%; height: 52px; border: 1px solid #d7dfec; border-radius: 10px; padding: 0 16px 0 48px; font-size: 16px; outline: none; background: #fff; }
+.sel-search input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(31, 95, 214, .12); }
+.view-btn { width: 56px; height: 52px; border-radius: 10px; border: 1px solid #dbe3f1; background: #f1f4fa; color: var(--text-2); display: grid; place-items: center; cursor: pointer; }
+.view-btn.on { background: #0b3aa8; border-color: #0b3aa8; color: #fff; }
+.view-btn .i { width: 22px; height: 22px; }
+.school-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; }
+.school-list { display: flex; flex-direction: column; gap: 10px; }
+.school-card { position: relative; display: flex; align-items: center; gap: 20px; background: #fff; border: 1.5px solid #e1e7f2; border-radius: 14px; padding: 20px 22px; min-height: 102px; cursor: pointer; transition: .15s; }
+.school-list .school-card { min-height: 0; padding: 12px 18px; }
+.school-card:hover { border-color: #b9c9ea; box-shadow: var(--shadow); transform: translateY(-1px); }
+.school-card.on { border: 2px solid #0b3aa8; background: #f3f6fe; box-shadow: 0 6px 18px rgba(11, 58, 168, .12); }
+.school-ic { width: 60px; height: 60px; border-radius: 12px; display: grid; place-items: center; flex: none; }
+.school-list .school-ic { width: 44px; height: 44px; }
+.school-ic .i { width: 32px; height: 32px; }
+.school-list .school-ic .i { width: 24px; height: 24px; }
+.school-nm { flex: 1; font-size: 17px; font-weight: 600; color: #0f1b3d; line-height: 1.35; }
+.school-nm small { display: block; font-size: 12.5px; font-weight: 400; color: var(--text-3); }
+.school-chev { width: 22px; height: 22px; color: #1b2440; flex: none; }
+.school-tick { position: absolute; top: 10px; right: 10px; width: 26px; height: 26px; border-radius: 50%; background: #0b3aa8; color: #fff; display: grid; place-items: center; }
+.school-tick .i { width: 15px; height: 15px; stroke-width: 3; }
+.sel-foot { display: flex; justify-content: center; margin: 32px 0 10px; }
+.sel-go { height: 58px; min-width: 250px; justify-content: center; font-size: 18px; border-radius: 10px; background: #0b3aa8; }
+.sel-go[disabled] { opacity: .5; cursor: not-allowed; }
+@media (max-width: 1100px) { .school-grid { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 640px) { .school-grid { grid-template-columns: 1fr; } .sel-head-ic { width: 56px; height: 56px; } }

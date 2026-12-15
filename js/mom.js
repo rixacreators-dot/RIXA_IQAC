@@ -30,14 +30,17 @@ function localISO(d) { return `${d.getFullYear()}-${String(d.getMonth() + 1).pad
 function addDays(isoStr, n) { const d = new Date(isoStr + 'T00:00:00'); if (isNaN(d)) return ''; d.setDate(d.getDate() + n); return localISO(d); }
 function toISO(d, m, y) { y = +y; if (y < 100) y += 2000; if (m < 1 || m > 12 || d < 1 || d > 31) return null; return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`; }
 function boldMarks(s) { return esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>'); }
-function deptMeetingName() { return `${D().settings.department.replace(/^Department of\s+/i, '')} Department Meeting`; }
+/* School / department of the MoM being written (chosen in IQAC → Reports, else the portal default) */
+function momCtx() { const s = D().settings, c = (typeof state !== 'undefined' && state.momCtx) || {}; return { school: c.school || s.school, department: c.department || s.department }; }
+function deptMeetingName() { return `${momCtx().department.replace(/^Department of\s+/i, '')} Department Meeting`; }
 function venuePhrase(v) { v = (v || '').trim(); if (!v) return ''; return /^[A-Z]{0,3}\s?-?\d{1,4}[A-Z]?$/i.test(v) ? `Room No: ${v}` : v; }
 function circularAuto(m) {
   const v = venuePhrase(m.venue);
   return `${m.nature || 'Department Meeting'} will be held on **${dmy(m.date)}**${m.time ? ` at **${m.time}**` : ''}${v ? ` in ${v}` : ''}. All the faculty members are asked to attend the meeting.`;
 }
 function momBlank() {
-  return { id: null, nature: deptMeetingName(), date: today(), time: '02.00 PM', venue: '', circularDate: addDays(today(), -1), circularText: '', circularCustom: false,
+  const ctx = momCtx();
+  return { id: null, school: ctx.school, department: ctx.department, nature: deptMeetingName(), date: today(), time: '02.00 PM', venue: '', circularDate: addDays(today(), -1), circularText: '', circularCustom: false,
     agenda: [{ title: '', discussion: '' }], members: [], signatories: [...D().settings.signatories], actions: ['', '', ''], raw: '' };
 }
 
@@ -77,6 +80,46 @@ function cleanDiscussion(s) {
 }
 
 /* ---------- the parser ---------- */
+/* "1. Title" lines followed by "* point" bullets: numbered lines are the agenda,
+   bullets are its discussion, and a numbered list after a line ending in ":" is a sub-list. */
+function parseStructuredAgenda(raw) {
+  const rows = raw.replace(/\r/g, '').replace(/\u00a0/g, ' ').split('\n');
+  const NUM = /^(\s*)(\d+)[.)]\s+(\S.*)$/, BUL = /^\s*[•●▪◦*–-]\s+(\S.*)$/;
+  let tops = 0, bullets = 0;
+  rows.forEach(l => { const n = l.match(NUM); if (n && !n[1]) tops++; if (BUL.test(l)) bullets++; });
+  if (tops < 2 || !bullets) return null;
+  const clean = s => s.replace(/\*\*?([^*]+?)\*\*?/g, '$1').replace(/\*/g, '').replace(/\s+/g, ' ').trim();
+  const items = []; let cur = null, lastTop = 0, sub = null;
+  const flushSub = () => {
+    if (!sub || !cur) { sub = null; return; }
+    const parts = sub.items, lead = cur.points.pop() || '';
+    const list = parts.length > 1 ? parts.slice(0, -1).join(', ') + ' and ' + parts[parts.length - 1] : parts[0];
+    cur.points.push(lead.replace(/:\s*$/, ': ') + list.replace(/\.$/, '') + '.');
+    sub = null;
+  };
+  for (const line of rows) {
+    if (!line.trim()) { flushSub(); continue; }
+    if (/^\s*(action taken|hod\s+dean|members present)\b/i.test(line)) break;
+    const n = line.match(NUM), b = line.match(BUL);
+    const prev = cur && cur.points.length ? cur.points[cur.points.length - 1] : '';
+    const nextTop = n && !n[1] && +n[2] === lastTop + 1;
+    const subItem = n && cur && (n[1] || (sub ? !nextTop && +n[2] === sub.items.length + 1 : /:\s*$/.test(prev) && +n[2] === 1));
+    if (subItem) {                                        // sub-list item
+      if (!sub) sub = { items: [] };
+      sub.items.push(clean(n[3])); continue;
+    }
+    flushSub();
+    if (n && !n[1] && +n[2] !== lastTop || (n && !cur)) { cur = { title: clean(n[3]).replace(/[:.]$/, ''), points: [] }; items.push(cur); lastTop = +n[2]; continue; }
+    if (!cur) continue;                                   // header lines before the first item
+    const t = clean(b ? b[1] : n ? n[3] : line);
+    if (t) cur.points.push(t);
+  }
+  flushSub();
+  // Only when most items carry their own points (otherwise it is a plain agenda list)
+  if (items.length < 2 || items.filter(i => i.points.length).length < Math.max(2, Math.ceil(items.length / 2))) return null;
+  return items.map(it => ({ title: it.title, discussion: it.points.map(p => sentenceCase(p)).join('\n') }));
+}
+
 function parseMoM(raw) {
   const text = raw.replace(/\r/g, '').replace(/\u00a0/g, ' ');
   const lines = text.split('\n').map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
@@ -88,8 +131,10 @@ function parseMoM(raw) {
   /* nature of meeting */
   let m = flat.match(/Nature of (?:the )?Meeting\s*[:\-–]\s*(.+?)(?=\s+(?:Venue|Date|Time|Members)\b|\s*$)/i);
   if (m) r.nature = m[1].trim();
-  else if ((m = flat.match(/(?:\b([A-Z][A-Za-z&.]+)\s+)?\b(Department|IQAC|Staff|Faculty|BoS|Board of Studies|Committee|Advisory Board|Review|Alumni|Parent[- ]Teacher|Class Committee|Grievance)\s+[Mm]eeting\b/))) {
-    const pre = m[1] && !/^(Circular|Agenda|The|A|An|Next|This|Our|Regarding|Sub|Subject)$/i.test(m[1]) ? m[1] + ' ' : '';
+  else if ((m = flat.match(/(?:\b((?:[A-Z][A-Za-z&.]+\s+){0,2}[A-Z][A-Za-z&.]+)\s+)?\b(Department|IQAC|Staff|Faculty|BoS|Board of Studies|Committee|Advisory Board|Review|Alumni|Parent[- ]Teacher|Class Committee|Grievance)\s+[Mm]eeting\b/))) {
+    const words = (m[1] || '').split(/\s+/).filter(Boolean);
+    while (words.length && /^(Circular|Agenda|The|A|An|Next|This|Our|Regarding|Sub|Subject|Dear|All|Monthly|Weekly)$/i.test(words[0])) words.shift();
+    const pre = words.length ? words.join(' ') + ' ' : '';
     const n = `${pre}${m[2]} Meeting`.replace(/\b\w/g, c => c.toUpperCase());
     r.nature = /^Department Meeting$/i.test(n) ? deptMeetingName() : n;
   }
@@ -108,6 +153,7 @@ function parseMoM(raw) {
   m = flat.match(/\bVenue\s*[:\-–]\s*(.+?)(?=\s+(?:Date|Time|Nature|Members)\b|[.;]\s|\s*$)/i)
     || flat.match(/\bRoom\s*No\.?\s*[:\-–]?\s*([A-Za-z]{0,3}\s?-?\d+[A-Za-z0-9-]*)/i)
     || flat.match(/\b(?:held|conducted|convened)\b[^.]*?\bin\s+(?:the\s+)?([A-Z][\w' -]{1,40}?(?:Hall|Room|Lab|Laboratory|Auditorium|Block|Studio|Theatre|Theater|Center|Centre|Cabin))\b/);
+  if (!m) m = flat.match(/\bheld\s+on\s+.{0,40}?\bin\s+(?:the\s+)?([A-Z][\w'-]*(?:\s+[A-Z0-9][\w'-]*){0,3})/);
   if (m) r.venue = m[1].trim();
 
   /* members */
@@ -125,6 +171,8 @@ function parseMoM(raw) {
   /* agenda */
   const listText = l => l.replace(/^(?:\d+[.)]?|[•●▪◦*–-])\s*/, '').trim();
   const actIdx = lines.findIndex(l => /^action taken\b/i.test(l));
+  const structured = parseStructuredAgenda(raw);
+  if (structured) r.agenda = structured; else {
   const ai = lines.findIndex(l => /^agenda\s*[:\-]?\s*$/i.test(l) || /^agenda\s*[:\-]\s*\S/i.test(l));
   let agendaEnd = -1;
   if (ai >= 0) {
@@ -174,6 +222,7 @@ function parseMoM(raw) {
       const pts = lines.filter((l, i) => !used.has(i) && !/meeting.*held on|are asked to attend/i.test(l)).map(listText).filter(Boolean);
       if (pts.length) r.agenda.push({ title: 'General Discussion', discussion: pts.join('\n') });
     }
+  }
   }
 
   /* action taken */
@@ -413,7 +462,7 @@ let momTimer;
 function pageMoM() {
   if (!state.mom) state.mom = momBlank();
   return `<style>${MOM_DOC_CSS}</style>
-  ${pageHead('Minutes of Meeting (MoM) Generator', `Paste the meeting description — the MoM is generated automatically in the IQAC format · ${esc(D().settings.department)}`,
+  ${pageHead('Minutes of Meeting (MoM) Generator', `<b>${esc(state.mom.department || momCtx().department)}</b> · ${esc(state.mom.school || momCtx().school)} · <a href="${(state.momCtx && state.momCtx.back) || '#/iqac/reports'}">${state.momCtx ? '← Back to reports' : 'Change school / department'}</a>`,
     `<button class="btn" data-action="mom-new">${icon('plus')} New</button><button class="btn" data-action="mom-word">${icon('download')} Word</button><button class="btn" data-action="mom-print">${icon('printer')} Print / PDF</button><button class="btn primary" data-action="mom-save">${icon('check')} Save MoM</button>`)}
   <div class="mom-layout">
     <div>
@@ -422,11 +471,11 @@ function pageMoM() {
         <textarea id="momRaw" class="mom-raw" placeholder="${esc(MOM_PLACEHOLDER)}">${esc(state.mom.raw)}</textarea>
         <input id="momInstr" class="mom-input" style="margin-top:10px" placeholder="Extra instruction for AI (optional) — e.g. make the discussion more detailed" value="${esc(state.momInstr || '')}">
         <div class="btn-group" style="margin-top:10px">
-          <button class="btn primary" data-action="mom-ai">${icon('sparkle')} AI Rewrite</button>
+          <button class="btn primary" data-action="mom-ai">${icon('sparkle')} ${!aiEnabled() ? 'AI Rewrite' : state.momAIRuns ? 'Regenerate with ' + (aiProvider() === 'openai' ? 'ChatGPT' : 'AI') : 'Generate with ' + (aiProvider() === 'openai' ? 'ChatGPT' : 'AI')}</button>
           <button class="btn" data-action="mom-generate">${icon('refresh')} Quick Generate</button>
           <label class="btn" style="cursor:pointer">${icon('upload')} Load .txt<input type="file" accept=".txt,text/plain" hidden id="momTxt"></label>
         </div>
-        <p class="small muted" style="margin:10px 0 0">${aiEnabled() ? `${aiProvider() === 'openai' && location.protocol === 'file:' ? '<span class="badge b-red">Open via Start Portal.bat</span> OpenAI needs the portal running on http://localhost. ' : ''}<span class="badge b-green">AI connected</span> “AI Rewrite” and “✨ Regenerate” write the minutes with ${esc(aiProviderLabel())}.` : `<span class="badge b-amber">Offline mode</span> Empty discussions are filled with suggestions. <a href="#/settings">Add an API key</a> for ChatGPT-style AI writing.`}</p>
+        <p class="small muted" style="margin:10px 0 0">${aiEnabled() ? `${aiProvider() === 'openai' && location.protocol === 'file:' ? '<span class="badge b-red">Open via Start Portal.bat</span> OpenAI needs the portal running on http://localhost. ' : ''}<span class="badge b-green">${esc(aiProviderLabel())} ready</span> Paste the description and click <b>Generate</b>. Not happy? Click it again as many times as you like for a fresh version, or use <b>✨</b> on any agenda row to rewrite just that point.` : `<span class="badge b-amber">Offline mode</span> Empty discussions are filled with suggestions. ${location.protocol === 'file:' ? 'Open the portal through Start Portal.bat for ChatGPT.' : '<a href="#/settings">Add an API key</a> for ChatGPT writing.'}`}</p>
       </div>
       <div class="card"><div class="card-head"><h3>2. Review &amp; Edit</h3><span class="muted small">Changes update the preview instantly</span></div><div id="momForm">${momFormHTML()}</div></div>
     </div>
@@ -491,6 +540,7 @@ function momGenerate(silent) {
 function momSave() {
   const m = state.mom;
   if (!m.agenda.some(a => a.title.trim())) return toast('Add at least one agenda item', 'err');
+  if (!m.school || !m.department) { const c = momCtx(); m.school = m.school || c.school; m.department = m.department || c.department; }
   const rec = JSON.parse(JSON.stringify(m));
   rec.updated = today();
   if (!rec.id) { rec.id = Store.uid('mom'); D().moms.unshift(rec); }
@@ -556,8 +606,9 @@ const MomActions = {
     if (!aiEnabled()) { momGenerate(false); return toast('Offline mode used. Add an API key in Settings → AI Assistant for AI rewriting.', 'err'); }
     momBusy(el, 'Writing…', async () => {
       if (state.mom.raw.trim()) { const p = parseMoM(state.mom.raw); p.id = state.mom.id; if (!p.members.length) p.members = state.mom.members; p.signatories = state.mom.signatories; state.mom = p; }
-      await aiRewriteMoM(state.mom, state.momInstr);
-      momRefresh(); toast('Minutes rewritten by AI — please review before saving');
+      state.momAIRuns = (state.momAIRuns || 0) + 1;
+      await aiRewriteMoM(state.mom, state.momInstr, state.momAIRuns);
+      rerender(); toast('Minutes written by ' + (aiProvider() === 'openai' ? 'ChatGPT' : 'AI') + ' — review, then click Save MoM');
     });
   },
   'mom-ai-item': el => {
@@ -573,7 +624,7 @@ const MomActions = {
     momBusy(el, 'Writing…', async () => { for (const i of empty) { await aiRegenerateItem(state.mom, i, state.momInstr); momRefresh(false); } momRefresh(); toast(`${empty.length} discussion(s) written by AI`); });
   },
   'mom-generate': () => { state.mom.raw = $('#momRaw').value; momGenerate(false); },
-  'mom-new': () => { state.mom = momBlank(); rerender(); },
+  'mom-new': () => { state.mom = momBlank(); state.momAIRuns = 0; rerender(); },
   'mom-save': () => momSave(),
   'mom-word': () => momDownloadWord(state.mom),
   'mom-print': () => momPrint(state.mom),
@@ -586,7 +637,7 @@ const MomActions = {
   'mom-action-add': () => { state.mom.actions.push(''); momRefresh(); },
   'mom-action-del': el => { state.mom.actions.splice(+el.dataset.i, 1); momRefresh(); },
   'mom-load-staff': () => {
-    const dept = D().settings.department;
+    const dept = state.mom.department || momCtx().department;
     const staff = D().users.filter(u => u.status === 'Active' && u.dept === dept);
     if (!staff.length) return toast(`No staff found for ${dept}. Add them in Users & Roles.`, 'err');
     let n = 0;
@@ -602,7 +653,7 @@ const MomActions = {
     });
     Store.save(); toast(n ? `${n} ATR item(s) created under IQAC → ATR` : 'ATR items already exist for this meeting');
   },
-  'mom-open': el => { const x = D().moms.find(r => r.id === el.dataset.id); if (!x) return; state.mom = JSON.parse(JSON.stringify(x)); if (location.hash !== '#/mom') location.hash = '#/mom'; else rerender(); $('#main').scrollTop = 0; },
+  'mom-open': el => { const x = D().moms.find(r => r.id === el.dataset.id); if (!x) return; state.mom = JSON.parse(JSON.stringify(x)); state.momAIRuns = 0; if (x.school || x.department) state.momCtx = { ...(state.momCtx || {}), school: x.school || D().settings.school, department: x.department || D().settings.department }; if (location.hash !== '#/mom') location.hash = '#/mom'; else rerender(); $('#main').scrollTop = 0; },
   'mom-dl': el => momDownloadWord(D().moms.find(r => r.id === el.dataset.id)),
   'mom-print-saved': el => momPrint(D().moms.find(r => r.id === el.dataset.id)),
   'mom-del': el => confirmDialog('Delete this MoM? The linked IQAC meeting entry is kept.', () => {
