@@ -259,7 +259,7 @@ async function evAI(el, withPoster) {
   await momBusy(el, withPoster ? 'Reading poster…' : 'Writing…', async () => {
     let r;
     try { r = await aiJSON(evAISystem(e), withPoster ? [{ text }, { image: e.poster }] : text, EV_AI_SCHEMA); state.aiNoCredit = false; }
-    catch (err) { if (err.noCredit) state.aiNoCredit = true; throw err; }
+    catch (err) { if (err.noCredit) { state.aiNoCredit = true; setTimeout(() => evRefresh(true), 0); } throw err; }
     if (withPoster) {
       for (const k of ['type', 'title', 'timeFrom', 'timeTo', 'venue', 'guest', 'coordinator', 'convenors', 'participantType']) if (r[k] && r[k].trim()) e[k] = r[k].trim();
       if (/^\d{4}-\d{2}-\d{2}$/.test(r.date)) { e.date = r.date; if (!e.circularDate || e.circularDate >= e.date) e.circularDate = addDays(e.date, -1); }
@@ -303,8 +303,8 @@ function evFormHTML() {
   <div class="card" style="margin-bottom:18px"><div class="card-head"><h3>1. Event Poster</h3><span class="muted small">Upload the poster — the details fill automatically</span></div>
     <div class="ev-poster">${e.poster ? `<img src="${e.poster}" alt="Poster">` : `<div class="ev-ph">${icon('upload')}<span>No poster yet</span></div>`}
       <div><div class="btn-group"><label class="btn ${e.poster ? '' : 'primary'}" style="cursor:pointer">${icon('upload')} ${e.poster ? 'Change Poster' : 'Upload Poster'}<input type="file" accept="image/*" hidden data-change="ev-poster"></label>
-        ${e.poster ? `${ai ? `<button class="btn primary" data-action="ev-ai">${icon('sparkle')} Fill details from Poster</button>` : ''}<button class="btn" data-action="ev-poster-del">${icon('trash')} Remove</button>` : ''}</div>
-        <p class="small muted" style="margin:10px 0 0">${ai ? `${esc(aiProviderLabel())} reads the poster and fills the event details, circular, report and feedback summary. Check them before saving.` : `AI is off — type the details below and the report text is written for you. <a href="#/settings">Add an API key</a> to read posters automatically.`}</p></div></div></div>
+        ${e.poster ? `${ai && !state.aiNoCredit ? `<button class="btn primary" data-action="ev-ai">${icon('sparkle')} Fill details from Poster</button>` : ''}<button class="btn" data-action="ev-poster-del">${icon('trash')} Remove</button>` : ''}</div>
+        ${state.aiNoCredit ? `<div class="ev-warn">${icon('info')}<div><b>The AI key has no credits.</b> Type the details below — the report, circular and feedback text are still written automatically. To read posters again, add credits at <a href="https://platform.openai.com/settings/organization/billing" target="_blank" rel="noopener">platform.openai.com → Billing</a>, then <a href="#" data-action="ev-ai-retry">try again</a>.</div></div>` : ''}<p class="small muted" style="margin:10px 0 0;${state.aiNoCredit ? 'display:none' : ''}">${ai ?`${esc(aiProviderLabel())} reads the poster and fills the event details, circular, report and feedback summary. Check them before saving.` : `AI is off — type the details below and the report text is written for you. <a href="#/settings">Add an API key</a> to read posters automatically.`}</p></div></div></div>
 
   <div class="card" style="margin-bottom:18px"><div class="card-head"><h3>2. Event Details</h3><span class="muted small">Changes update the preview instantly</span></div>
     <div class="form-grid">
@@ -381,8 +381,7 @@ document.addEventListener('change', async ev => {
     try { e.poster = await evCompress(t.files[0], 1600, 0.8); evRefresh(true); } catch (err) { toast(err.message, 'err'); }
     t.value = '';
     if (e.poster && aiEnabled() && !state.aiNoCredit) { const b = $('[data-action="ev-ai"]'); if (b) evAI(b, true); }
-    else if (e.poster && state.aiNoCredit) toast('Poster added. The ChatGPT key has no credits, so please type the details below.', 'err');
-    else if (e.poster) toast('Poster added — type the event details below (AI is off)');
+    else if (e.poster && !aiEnabled()) toast('Poster added — type the event details below (AI is off)');
   } else if (k === 'ev-photos' || k === 'ev-fb') {
     const list = k === 'ev-photos' ? e.photos : e.fbImages, max = k === 'ev-photos' ? EV_MAX_PHOTOS : EV_MAX_FB, files = [...t.files];
     const room = Math.max(0, max - list.length);
@@ -445,6 +444,7 @@ const EventActions = {
   'ev-word': () => evWord(state.ev),
   'ev-ai': el => evAI(el, true),
   'ev-ai-text': el => evAI(el, false),
+  'ev-ai-retry': () => { state.aiNoCredit = false; evRefresh(true); const b = $('[data-action="ev-ai"]'); if (b) evAI(b, true); },
   'ev-poster-del': () => { state.ev.poster = ''; evRefresh(true); },
   'ev-photo-del': el => { state.ev.photos.splice(+el.dataset.i, 1); evRefresh(true); },
   'ev-fb-del': el => { state.ev.fbImages.splice(+el.dataset.i, 1); evRefresh(true); },

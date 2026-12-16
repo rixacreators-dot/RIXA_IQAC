@@ -520,3 +520,6 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 14px; }
 .ev-doc .ev-page table.ph img { height: 150px; }
 .ev-doc .ev-page .poster img, .ev-doc .ev-page .full img { max-height: 620px; }
 @media (max-width: 640px) { .ev-thumbs { grid-template-columns: repeat(2, 1fr); } .ev-arow { grid-template-columns: 26px 1fr; } .ev-reg { display: none; } }
+.ev-warn { display: flex; gap: 10px; align-items: flex-start; margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: #fff7e6; border: 1px solid #f5d08a; color: #7a4b00; font-size: 13px; line-height: 1.45; }
+.ev-warn .i { width: 18px; height: 18px; flex: none; margin-top: 1px; }
+.ev-warn a { color: #8a4b00; text-decoration: underline; }

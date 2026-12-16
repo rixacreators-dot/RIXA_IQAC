@@ -181,7 +181,7 @@ async function openaiChatOnce(body) {
     if (err.code === 'portal_auth' || err.code === 'no_key') throw new Error(err.message || 'Please log in again.');
     if (res.status === 401) throw new Error(aiKey() ? 'Invalid OpenAI API key. Please check it in Settings → AI Assistant.' : 'The portal\'s ChatGPT key was rejected by OpenAI. Ask the administrator to update OPENAI_API_KEY.');
     if (res.status === 429 && (/insufficient_quota|billing/i.test((err.code || '') + ' ' + (err.type || '')) || /no credits|credits remaining|exceeded your current quota|billing/i.test(err.message || ''))) {
-      const e = new Error((aiKey() ? 'Your OpenAI API key has no credits left' : 'The portal\'s ChatGPT key has no credits left') + ' — OpenAI will not answer until credits are added at platform.openai.com → Settings → Billing. Until then, type the event details by hand (the report text is still written automatically), or use an Anthropic (Claude) key in Settings → AI Assistant.');
+      const e = new Error((aiKey() ? 'Your OpenAI API key has no credits left' : 'The portal\'s ChatGPT key has no credits left') + '. Add credits at platform.openai.com → Billing, or type the details by hand.');
       e.noCredit = true; throw e;
     }
     if (res.status === 429) {

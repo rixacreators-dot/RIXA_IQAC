@@ -46,8 +46,9 @@ function overallReadiness() { return Math.round(avg(CRITERIA.map(c => criterionP
 function toast(msg, type = 'ok') {
   let box = $('.toasts');
   if (!box) { box = document.createElement('div'); box.className = 'toasts'; document.body.appendChild(box); }
+  if ([...box.children].some(x => x.dataset.msg === msg)) return;
   const t = document.createElement('div');
-  t.className = 'toast ' + type;
+  t.className = 'toast ' + type; t.dataset.msg = msg;
   t.innerHTML = `${icon(type === 'ok' ? 'checkCircle' : 'info')}<span>${esc(msg)}</span>`;
   box.appendChild(t);
   setTimeout(() => { t.style.transition = '.3s'; t.style.opacity = '0'; setTimeout(() => t.remove(), 300); }, type === 'err' ? Math.max(5000, msg.length * 60) : 2800);
