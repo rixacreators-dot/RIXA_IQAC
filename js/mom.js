@@ -487,7 +487,7 @@ function pageMoM() {
         <textarea id="momRaw" class="mom-raw" placeholder="${esc(MOM_PLACEHOLDER)}">${esc(state.mom.raw)}</textarea>
         <input id="momInstr" class="mom-input" style="margin-top:10px" placeholder="Extra instruction for AI (optional) — e.g. make the discussion more detailed" value="${esc(state.momInstr || '')}">
         <div class="btn-group" style="margin-top:10px">
-          <button class="btn primary" data-action="mom-ai">${icon('sparkle')} ${!aiEnabled() ? 'AI Rewrite' : state.momAIRuns ? 'Regenerate with ' + (aiProvider() === 'openai' ? 'ChatGPT' : 'AI') : 'Generate with ' + (aiProvider() === 'openai' ? 'ChatGPT' : 'AI')}</button>
+          <button class="btn primary" data-action="mom-ai">${icon('sparkle')} ${!aiEnabled() ? 'AI Rewrite' : state.momAIRuns ? 'Regenerate with ' + ({ openai: 'ChatGPT', gemini: 'Gemini', anthropic: 'Claude' }[aiProvider()] || 'AI') : 'Generate with ' + ({ openai: 'ChatGPT', gemini: 'Gemini', anthropic: 'Claude' }[aiProvider()] || 'AI')}</button>
           <button class="btn" data-action="mom-generate">${icon('refresh')} Quick Generate</button>
           <label class="btn" style="cursor:pointer">${icon('upload')} Load .txt<input type="file" accept=".txt,text/plain" hidden id="momTxt"></label>
         </div>
@@ -629,7 +629,7 @@ const MomActions = {
         throw new Error(e.message + (state.mom.raw.trim() ? ' — Quick Generate (offline) was used instead, so the MoM is still filled in.' : ''));
       }
       if (!state.mom.actions.some(a => a.trim())) state.mom.actions = deriveActions(state.mom.agenda);
-      rerender(); toast('Minutes written by ' + (aiProvider() === 'openai' ? 'ChatGPT' : 'AI') + ' — review, then click Save MoM');
+      rerender(); toast('Minutes written by ' + ({ openai: 'ChatGPT', gemini: 'Gemini', anthropic: 'Claude' }[aiProvider()] || 'AI') + ' — review, then click Save MoM');
     });
   },
   'mom-ai-item': el => {

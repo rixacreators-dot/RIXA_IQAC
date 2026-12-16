@@ -20,10 +20,10 @@ async function aiCheckServer() {
   return AI_SERVER.available;
 }
 /* Provider is detected from the key: sk-ant-… = Anthropic (Claude), other sk-… = OpenAI (ChatGPT) */
-function aiProvider() { const k = aiKey(); return !k ? (AI_SERVER.available ? 'openai' : '') : k.startsWith('sk-ant-') ? 'anthropic' : 'openai'; }
+function aiProvider() { const k = aiKey(); return !k ? (AI_SERVER.available ? 'openai' : '') : k.startsWith('sk-ant-') ? 'anthropic' : /^AIza/.test(k) ? 'gemini' : 'openai'; }
 function aiOpenAIModel() { return localStorage.getItem(AI_OPENAI_MODEL_STORE) || OPENAI_DEFAULT_MODEL; }
 function aiSetOpenAIModel(m) { if (m && m !== OPENAI_DEFAULT_MODEL) localStorage.setItem(AI_OPENAI_MODEL_STORE, m); else localStorage.removeItem(AI_OPENAI_MODEL_STORE); }
-function aiProviderLabel() { const p = aiProvider(); return p === 'anthropic' ? `Claude (${AI_MODEL})` : p === 'openai' ? `ChatGPT (${aiKey() ? aiOpenAIModel() : AI_SERVER.model})` : ''; }
+function aiProviderLabel() { const p = aiProvider(); return p === 'gemini' ? `Google Gemini (${geminiModel()})` : p === 'anthropic' ? `Claude (${AI_MODEL})` : p === 'openai' ? `ChatGPT (${aiKey() ? aiOpenAIModel() : AI_SERVER.model})` : ''; }
 function aiEnabled() { return !!aiKey() || AI_SERVER.available; }
 function aiSetKey(k) { if (k) localStorage.setItem(AI_KEY_STORE, k); else localStorage.removeItem(AI_KEY_STORE); }
 
@@ -53,15 +53,17 @@ function aiErrorMessage(e) {
 function aiParts(user, provider) {
   if (typeof user === 'string') return user;
   return user.map(p => {
-    if (p.text != null) return { type: 'text', text: p.text };
+    if (p.text != null) return provider === 'gemini' ? { text: p.text } : { type: 'text', text: p.text };
     if (provider === 'openai') return { type: 'image_url', image_url: { url: p.image, detail: 'high' } };
     const [meta, data] = p.image.split(',');
+    if (provider === 'gemini') return { inlineData: { mimeType: (meta.match(/data:([^;]+)/) || [])[1] || 'image/jpeg', data } };
     return { type: 'image', source: { type: 'base64', media_type: (meta.match(/data:([^;]+)/) || [])[1] || 'image/jpeg', data } };
   });
 }
 /* One structured-output request; returns the parsed JSON object */
 async function aiJSON(system, user, schema) {
   if (aiProvider() === 'openai') return openaiJSON(system, aiParts(user, 'openai'), schema);
+  if (aiProvider() === 'gemini') return geminiJSON(system, typeof user === 'string' ? [{ text: user }] : aiParts(user, 'gemini'), schema);
   user = aiParts(user, 'anthropic');
   const client = await aiClient();
   let res;
@@ -83,6 +85,7 @@ async function aiJSON(system, user, schema) {
 }
 
 async function aiTestKey() {
+  if (aiProvider() === 'gemini') { const r = await geminiJSON('Reply in JSON.', [{ text: 'Return {"ok": "OK"}.' }], { type: 'object', properties: { ok: { type: 'string' } }, required: ['ok'] }); if (!r || !r.ok) throw new Error('Gemini did not answer as expected.'); return; }
   if (aiProvider() === 'openai') { await openaiChat({ messages: [{ role: 'user', content: 'Reply with the single word OK.' }] }); return; }
   const client = await aiClient();
   try {
@@ -206,4 +209,72 @@ async function openaiJSON(system, user, schema) {
   if (choice.message.refusal) throw new Error('The AI declined this request. Please rephrase the description.');
   if (choice.finish_reason === 'length') throw new Error('The response was too long — please shorten the description.');
   try { return JSON.parse(choice.message.content); } catch { throw new Error('The AI returned an unexpected answer — please try again.'); }
+}
+
+/* ---------- Google Gemini provider (free tier from aistudio.google.com; keys start with AIza) ----------
+   Called straight from the browser. If the default model is not offered to the key,
+   the newest available "flash" model is found with ListModels and remembered. */
+const GEMINI_MODEL_STORE = 'iqac_portal_ai_gemini_model';
+const GEMINI_DEFAULT_MODEL = 'gemini-2.5-flash';
+const GEMINI_API = 'https://generativelanguage.googleapis.com/v1beta';
+function geminiModel() { return localStorage.getItem(GEMINI_MODEL_STORE) || GEMINI_DEFAULT_MODEL; }
+/* Gemini's responseSchema is an OpenAPI subset: upper-case types, no additionalProperties */
+function geminiSchema(s) {
+  if (!s || typeof s !== 'object') return s;
+  const o = { type: String(s.type || 'string').toUpperCase() };
+  if (s.properties) { o.properties = {}; for (const k of Object.keys(s.properties)) o.properties[k] = geminiSchema(s.properties[k]); o.propertyOrdering = Object.keys(s.properties); }
+  if (s.required) o.required = s.required;
+  if (s.items) o.items = geminiSchema(s.items);
+  return o;
+}
+async function geminiPickModel() {
+  const r = await fetch(`${GEMINI_API}/models?pageSize=200`, { headers: { 'x-goog-api-key': aiKey() } });
+  const j = await r.json().catch(() => ({}));
+  const ok = (j.models || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
+    .map(m => m.name.replace(/^models\//, ''))
+    .filter(n => /^gemini-[\d.]+-flash(-latest)?$/.test(n) || /^gemini-flash-latest$/.test(n));
+  if (!ok.length) return null;
+  const ver = n => +((n.match(/gemini-([\d.]+)/) || [])[1] || 0);
+  ok.sort((a, b) => ver(b) - ver(a) || a.length - b.length);
+  localStorage.setItem(GEMINI_MODEL_STORE, ok[0]);
+  return ok[0];
+}
+function geminiRetrySeconds(err) {
+  const d = ((err && err.details) || []).find(x => x.retryDelay);
+  const s = d ? parseFloat(d.retryDelay) : 0;
+  return Math.min(Math.max(s || 0, 2), 40);
+}
+async function geminiJSON(system, parts, schema, attempt = 0, swapped = false) {
+  const body = {
+    systemInstruction: { parts: [{ text: system }] },
+    contents: [{ role: 'user', parts }],
+    generationConfig: { responseMimeType: 'application/json', responseSchema: geminiSchema(schema), temperature: 0.7 },
+  };
+  let res;
+  try { res = await fetch(`${GEMINI_API}/models/${geminiModel()}:generateContent`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': aiKey() }, body: JSON.stringify(body) }); }
+  catch { throw new Error('No connection to Google Gemini — check your internet.'); }
+  const data = await res.json().catch(() => null);
+  if (!res.ok) {
+    const err = (data && data.error) || {}, msg = err.message || '';
+    if (res.status === 404 && !swapped) { if (await geminiPickModel()) return geminiJSON(system, parts, schema, attempt, true); }
+    if (res.status === 400 && /API key not valid|API_KEY_INVALID/i.test(msg + JSON.stringify(err.details || ''))) throw new Error('Invalid Gemini API key. Please check it in Settings → AI Assistant.');
+    if (res.status === 403) throw new Error('This Gemini key is not allowed to use the API. Create a new key at aistudio.google.com/apikey.');
+    if (res.status === 429) {
+      if (/per ?day|PerDay|daily/i.test(msg + JSON.stringify(err.details || ''))) { const e = new Error('The Gemini free limit for today is used up — it resets tomorrow.'); e.noCredit = true; throw e; }
+      if (attempt < 3) {
+        const w = geminiRetrySeconds(err);
+        if (typeof toast === 'function') toast(`Gemini is busy — retrying in ${Math.ceil(w)} s (try ${attempt + 2} of 4)…`);
+        await new Promise(r => setTimeout(r, w * 1000));
+        return geminiJSON(system, parts, schema, attempt + 1, swapped);
+      }
+      throw new Error('Gemini is busy (free limit per minute). Please try again in a minute.');
+    }
+    if (res.status >= 500 && attempt < 2) { await new Promise(r => setTimeout(r, 3000)); return geminiJSON(system, parts, schema, attempt + 1, swapped); }
+    throw new Error(`Gemini error (${res.status}): ${msg || 'please try again'}`);
+  }
+  const cand = data && data.candidates && data.candidates[0];
+  if (!cand) throw new Error(data && data.promptFeedback && data.promptFeedback.blockReason ? 'Gemini declined this request (' + data.promptFeedback.blockReason + ').' : 'Gemini returned an empty answer — please try again.');
+  if (cand.finishReason === 'MAX_TOKENS') throw new Error('The response was too long — please shorten the description.');
+  const text = ((cand.content && cand.content.parts) || []).map(p => p.text || '').join('');
+  try { return JSON.parse(text.replace(/^```(?:json)?\s*|\s*```$/g, '')); } catch { throw new Error('Gemini returned an unexpected answer — please try again.'); }
 }
