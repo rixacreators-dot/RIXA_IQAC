@@ -146,6 +146,64 @@ function seedDeptStaff() { return { [DEFAULTS.department]: VISCOM_STAFF.map(([na
 function deptStaff(dept) { return ((D().settings.deptStaff || {})[dept] || []).map(x => ({ ...x })); }
 function staffText(list) { return list.map(x => x.designation ? x.name + ' - ' + x.designation : x.name).join('\n'); }
 function parseStaffText(t) { return t.split('\n').map(l => l.trim()).filter(Boolean).map(l => { const m = l.match(/^(.*?)\s+[-–\t]\s*(.+)$/) || l.match(/^(.*?)\t+(.+)$/); return m ? { name: m[1].trim(), designation: m[2].trim() } : { name: l, designation: '' }; }); }
+/* ---------- Classes & students (for event attendance) ---------- */
+const VISCOM_2024 = `24BVC001	AKSHAYA S NAIR	Visual Communication
+24BVC002	SHREEJITH R	Visual Communication
+24BVC004	R RAHUL	Visual Communication
+24BVC005	KAVINKUMAR A	Visual Communication
+24BVC006	SARGUNA PANDI P	Visual Communication
+24BVC007	AAKASH P	Visual Communication
+24BVC008	MOHANA VIKRAMAN S	Visual Communication
+24BVC009	RISHOTH KUMAR P	Visual Communication
+24BVC010	BARATH P K	Visual Communication
+24BVC011	HARIPRASATH M	Visual Communication
+24BVC012	THANGAPANDI T	Visual Communication
+24BVC013	PAVITHRAN M	Visual Communication
+24BVC016	VASANTH M	Visual Communication
+24BVC018	TAMILARASI S	Visual Communication
+24BVC019	MUTHALVA C	Visual Communication
+24BVC020	KAMALI KRISHNA G	Visual Communication
+24BVC021	ARUN NATARAJ A R	Visual Communication
+24BVC901	KADMIEL HANLEY C	Visual Communication
+24BVC101	AKILAN N	VFX
+24BVC102	SARANRAJ R	VFX
+24BVC103	RAGUL P	VFX
+24BVC105	PALANIAPPAN S	VFX
+24BVC106	VASUKI V	VFX
+24BVC107	ARULKUMAR A	VFX
+24BVC109	SANJAY KUMAR R	VFX
+24BVC110	LAVANYA S	VFX
+24BVC111	HANUK A	VFX
+24BVC112	ASHIK R	VFX
+24BVC113	ASHWIN B	VFX
+24BVC114	MOHAMED FAHATH FAKRUDEEN	VFX
+24BVC115	SRIHARINI I	VFX
+24BVC116	SANJAYBALA B	VFX
+24BVC117	SUPRIYA ASHOK	VFX
+24BVC119	KEERTHANA	VFX
+24BVC120	ASWIN K	VFX
+24BVC121	AJAI KUMAR M	VFX
+24BVC122	BALA GURU MOORTHY R	VFX
+24BVC123	SREELAKSHMI S	VFX
+24BVC124	SAIKAT MONDAL D	VFX
+24BVC125	DINESH R	VFX
+24BVC126	TAMILVALAVAN R P	VFX
+24BVC127	SREESHA V S R	VFX
+24BVC129	MEHAVARTHINI N	VFX
+24BVC132	GOWTHAM S	VFX
+24BVC133	GANESH PRABHU	VFX`;
+/* "RegNo <tab or comma> Name <tab or comma> Department" per line (pasted from Excel works) */
+function parseStudents(text) {
+  return text.split('\n').map(l => l.trim()).filter(Boolean).map(l => {
+    let p = l.split(/\t+/); if (p.length < 2) p = l.split(/\s*,\s*/); if (p.length < 2) p = l.match(/^(\S+)\s+(.+)$/) ? [RegExp.$1, RegExp.$2] : [l];
+    if (p.length >= 2 && /^\d{1,3}$/.test(p[0].trim()) && p.length >= 3) p = p.slice(1);   // drop a leading S.No
+    return { reg: (p[0] || '').trim(), name: (p[1] || '').trim(), dept: (p[2] || '').trim() };
+  }).filter(s => s.reg && !/^reg/i.test(s.reg));
+}
+function studentsText(list) { return list.map(s => [s.reg, s.name, s.dept].filter((x, i) => x || i < 2).join('\t')).join('\n'); }
+function seedClasses() {
+  return [{ id: 'cl1', name: 'III Year – Visual Communication & VFX (2024 Batch)', dept: DEFAULTS.department, year: 'III Year', students: parseStudents(VISCOM_2024) }];
+}
 function naacKey(school, dept) { return school + ' | ' + dept; }
 function naacFileSet(prefix, list = [], coordinator = '') {
   return { prefix, coordinator, signatories: ['ASSOCIATE DEAN', 'DEAN'],
@@ -160,7 +218,7 @@ function buildSeed() {
   const records = {};
   IQAC_MODULES.forEach(m => { records[m.id] = []; });
   return {
-    sops: [], metrics, records, moms: [], naacFiles: seedNaacFiles(),
+    sops: [], metrics, records, moms: [], naacFiles: seedNaacFiles(), events: [], classes: seedClasses(),
     users: [{ id: 'u1', ...DEFAULTS.admin, dept: DEFAULTS.department, status: 'Active' }],
     repo: [], nba: [], aqar: [], notifications: [],
     settings: {
@@ -174,6 +232,7 @@ function buildSeed() {
 /* ---------- Schools → Departments, and report types with their assignee ---------- */
 const DEFAULT_REPORT_TYPES = [
   { id: 'mom', name: 'MoM Report', desc: 'Minutes of department meetings in the IQAC format', icon: 'message', assignee: 'u1' },
+  { id: 'event', name: 'Event Report', desc: 'Event report, circular, poster, photos, feedback summary and attendance', icon: 'calendar', assignee: 'u1' },
   { id: 'naacfiles', name: 'NAAC File Allotment', desc: 'NAAC files, file numbers and the faculty in charge of each', icon: 'archive', assignee: 'u1' },
 ];
 /* The university's schools (in website order); icon + tint for the Select School cards */
@@ -354,10 +413,21 @@ const Cloud = {
     if (!Object.keys(parts).length) { localStorage.removeItem(DIRTY_KEY); return true; }
     this.busy = true;
     try {
-      const j = await this.api('PUT', parts);
-      if (!j.configured) { this.setStatus('off'); return false; }
-      if (!j.ok) throw new Error(j.error);
-      for (const k of Object.keys(parts)) this.synced[k] = snap[k];
+      /* Vercel accepts about 4.5 MB per request: send the sections in batches of up to ~3 MB */
+      const batches = []; let cur = {}, size = 0;
+      for (const k of Object.keys(parts)) {
+        const n = snap[k].length;
+        if (size && size + n > 3e6) { batches.push(cur); cur = {}; size = 0; }
+        cur[k] = parts[k]; size += n;
+      }
+      batches.push(cur);
+      let j = null;
+      for (const b of batches) {
+        j = await this.api('PUT', b);
+        if (!j.configured) { this.setStatus('off'); return false; }
+        if (!j.ok) throw new Error(j.error);
+        for (const k of Object.keys(b)) this.synced[k] = snap[k];
+      }
       this.lastSync = j.updated; localStorage.removeItem(DIRTY_KEY); this.setStatus('ok');
       return true;
     } catch (e) {

@@ -211,6 +211,7 @@ const NAV = [
     { id: 'dashboard', label: 'IQAC Dashboard', href: '#/iqac/dashboard' }, { id: 'reports', label: 'Reports', href: '#/iqac/reports' },
     { id: 'settings', label: 'Settings', href: '#/settings' }] },
   { id: 'mom', label: 'MoM Generator', icon: 'message', href: '#/mom' },
+  { id: 'event', label: 'Event Report', icon: 'calendar', href: '#/event' },
   { id: 'naac', label: 'NAAC', icon: 'shield', href: '#/naac' },
   { id: 'nba', label: 'NBA', icon: 'nba', href: '#/nba' },
   { id: 'aqar', label: 'AQAR / SSR', icon: 'file', href: '#/aqar' },
@@ -327,7 +328,7 @@ function route() {
   const main = $('#main');
   const pages = {
     dashboard: pageDashboard, iqac: pageIQAC, naac: pageNAAC, nba: pageNBA, aqar: pageAQAR,
-    repo: pageRepo, mom: pageMoM, sop: pageSOP, reports: pageReports, users: pageUsers, settings: pageSettings,
+    repo: pageRepo, mom: pageMoM, event: pageEvent, sop: pageSOP, reports: pageReports, users: pageUsers, settings: pageSettings,
   };
   const fn = pages[section];
   main.innerHTML = fn ? fn(sub) : `<div class="card empty">${icon('info')}<h3>Page not found</h3><a class="btn" href="#/dashboard">Back to Dashboard</a></div>`;
@@ -482,7 +483,7 @@ function momsFor(school, dept) {
   const s = D().settings;
   return D().moms.filter(m => (m.school || s.school) === school.name && (m.department || s.department) === dept.name);
 }
-function reportCount(rt, school, dept) { if (rt.id === 'naacfiles') { const k = naacKey(school.name, dept.name), x = (D().naacFiles || {})[k]; return x ? x.items.length : 0; } return rt.id === 'mom' ? momsFor(school, dept).length : 0; }
+function reportCount(rt, school, dept) { if (rt.id === 'naacfiles') { const k = naacKey(school.name, dept.name), x = (D().naacFiles || {})[k]; return x ? x.items.length : 0; } return rt.id === 'mom' ? momsFor(school, dept).length : rt.id === 'event' ? eventsFor(school, dept).length : 0; }
 function userName(id) { const u = D().users.find(x => x.id === id); return u ? u.name : 'Not assigned'; }
 function canCreateReport(rt) {
   const me = Session.get(); if (!me) return false;
@@ -526,6 +527,7 @@ function pageIQACReports() {
   const newBtn = rt.id === 'mom' ? (can ? `<button class="btn primary" data-action="iqac-new-mom" data-s="${school.id}" data-d="${dept.id}">${icon('plus')} New MoM</button>` : `<span class="badge b-amber">Only ${esc(userName(rt.assignee))} can create this report</span>`) : '';
   const head = pageHead(esc(rt.name), `${esc(dept.name)} · ${esc(school.name)} · Assigned to <b>${esc(userName(rt.assignee))}</b>`, assign + newBtn, iqacCrumbs(school, dept, rt));
   if (rt.id === 'naacfiles') return naacFilesView(school, dept, rt, pageHead(esc(rt.name), `${esc(dept.name)} · ${esc(school.name)} · Managed by <b>${esc(userName(rt.assignee))}</b>`, assign, iqacCrumbs(school, dept, rt)));
+  if (rt.id === 'event') return evListHTML(school, dept, head, can);
   if (rt.id !== 'mom') return `${head}<div class="card empty">${icon('file')}<h3>No generator for “${esc(rt.name)}” yet</h3><p class="muted">Upload these reports in the Data Repository for now.</p><a class="btn" href="#/repo">${icon('upload')} Open Data Repository</a></div>`;
   const list = momsFor(school, dept);
   return `${head}
@@ -1268,6 +1270,7 @@ function pageSettings() {
       <div class="field"><textarea id="schoolsText" rows="10" style="font-family:inherit" placeholder="Design, Media and Communication&#10;- Department of Visual Communication&#10;- Department of Fashion Design">${esc(schoolsText(D().settings.schools))}</textarea></div>
       <button class="btn primary" data-action="schools-save">${icon('check')} Save Schools</button></div>
     ${staffCard()}
+    ${classesCard()}
     <div class="card"><div class="card-head"><h3>${icon('file')} Report Types &amp; Assignment</h3></div>
       <p class="muted" style="margin-top:0">Who prepares each report. Only the assigned person (and administrators) can create it.</p>
       ${D().settings.reportTypes.map(t => `<div class="form-grid" style="align-items:end;margin-bottom:8px"><div class="field"><label>${esc(t.name)}</label><select data-change="rt-assign" data-id="${t.id}">${D().users.filter(u => u.status !== 'Inactive').map(u => `<option value="${u.id}" ${u.id === t.assignee ? 'selected' : ''}>${esc(u.name)}${u.designation ? ' – ' + esc(u.designation) : ''}</option>`).join('')}</select></div>
@@ -1497,7 +1500,7 @@ const Actions = {
   'backup': () => { downloadBlob(JSON.stringify(D(), null, 2), `iqac_portal_backup_${today()}.json`, 'application/json'); toast('Backup exported'); },
   'reset-data': () => confirmDialog('Clear ALL portal data and start empty? This cannot be undone — export a backup first.', () => { Store.reset(); state.selected.clear(); state.mom = null; shellMounted = false; route(); toast('All data cleared'); }, 'Clear'),
 };
-Object.assign(Actions, MomActions);
+Object.assign(Actions, MomActions, EventActions);
 
 const InputHandlers = {
   'sop-search': v => { state.sopSearch = v; },
@@ -1567,4 +1570,4 @@ window.addEventListener('hashchange', route);
 Store.load();
 route();
 if (Session.get()) Cloud.pull().then(changed => { if (changed) rerender(); });
-aiCheckServer().then(ok => { if (ok && Session.get() && /^#\/(mom|settings)/.test(location.hash)) rerender(); });
+aiCheckServer().then(ok => { if (ok && Session.get() && /^#\/(mom|event|settings)/.test(location.hash)) rerender(); });

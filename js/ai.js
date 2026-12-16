@@ -49,9 +49,20 @@ function aiErrorMessage(e) {
   return e.message || String(e);
 }
 
+/* user: a string, or parts [{ text }, { image: dataURL }] — images are sent to the vision model */
+function aiParts(user, provider) {
+  if (typeof user === 'string') return user;
+  return user.map(p => {
+    if (p.text != null) return { type: 'text', text: p.text };
+    if (provider === 'openai') return { type: 'image_url', image_url: { url: p.image, detail: 'high' } };
+    const [meta, data] = p.image.split(',');
+    return { type: 'image', source: { type: 'base64', media_type: (meta.match(/data:([^;]+)/) || [])[1] || 'image/jpeg', data } };
+  });
+}
 /* One structured-output request; returns the parsed JSON object */
 async function aiJSON(system, user, schema) {
-  if (aiProvider() === 'openai') return openaiJSON(system, user, schema);
+  if (aiProvider() === 'openai') return openaiJSON(system, aiParts(user, 'openai'), schema);
+  user = aiParts(user, 'anthropic');
   const client = await aiClient();
   let res;
   try {
