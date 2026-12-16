@@ -180,7 +180,10 @@ async function openaiChatOnce(body) {
     const err = (data && data.error) || {};
     if (err.code === 'portal_auth' || err.code === 'no_key') throw new Error(err.message || 'Please log in again.');
     if (res.status === 401) throw new Error(aiKey() ? 'Invalid OpenAI API key. Please check it in Settings → AI Assistant.' : 'The portal\'s ChatGPT key was rejected by OpenAI. Ask the administrator to update OPENAI_API_KEY.');
-    if (res.status === 429 && err.code === 'insufficient_quota') throw new Error('Your OpenAI account has no credit left. Add billing at platform.openai.com.');
+    if (res.status === 429 && (/insufficient_quota|billing/i.test((err.code || '') + ' ' + (err.type || '')) || /no credits|credits remaining|exceeded your current quota|billing/i.test(err.message || ''))) {
+      const e = new Error((aiKey() ? 'Your OpenAI API key has no credits left' : 'The portal\'s ChatGPT key has no credits left') + ' — OpenAI will not answer until credits are added at platform.openai.com → Settings → Billing. Until then, type the event details by hand (the report text is still written automatically), or use an Anthropic (Claude) key in Settings → AI Assistant.');
+      e.noCredit = true; throw e;
+    }
     if (res.status === 429) {
       const daily = /per day|RPD/i.test(err.message || '');
       const e = new Error(daily ? 'Daily ChatGPT limit reached for this API key (' + (err.message || '').replace(/\s*Visit https?:\S+.*$/i, '').trim() + '). Try again tomorrow, or add billing at platform.openai.com to raise the limit.' : 'ChatGPT is still busy after several retries — please try again in a minute.' + (err.message ? ' (' + err.message.replace(/\s*Visit https?:\S+.*$/i, '').trim() + ')' : ''));

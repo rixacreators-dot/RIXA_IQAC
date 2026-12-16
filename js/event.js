@@ -257,7 +257,9 @@ async function evAI(el, withPoster) {
     participantType: e.participantType, topics: evTopics(e), className: c ? c.name : '', classStrength: c ? c.students.length : '', participantsPresent: evParticipants(e) };
   const text = `${withPoster ? 'The event poster is attached. ' : ''}Current details entered in the app (empty means not known yet):\n${JSON.stringify(facts, null, 1)}\n\n${withPoster ? 'Fill every field from the poster, keeping the current details where the poster does not give them.' : 'Keep these details and write fresh report, circular, summary and conclusion text.'}`;
   await momBusy(el, withPoster ? 'Reading poster…' : 'Writing…', async () => {
-    const r = await aiJSON(evAISystem(e), withPoster ? [{ text }, { image: e.poster }] : text, EV_AI_SCHEMA);
+    let r;
+    try { r = await aiJSON(evAISystem(e), withPoster ? [{ text }, { image: e.poster }] : text, EV_AI_SCHEMA); state.aiNoCredit = false; }
+    catch (err) { if (err.noCredit) state.aiNoCredit = true; throw err; }
     if (withPoster) {
       for (const k of ['type', 'title', 'timeFrom', 'timeTo', 'venue', 'guest', 'coordinator', 'convenors', 'participantType']) if (r[k] && r[k].trim()) e[k] = r[k].trim();
       if (/^\d{4}-\d{2}-\d{2}$/.test(r.date)) { e.date = r.date; if (!e.circularDate || e.circularDate >= e.date) e.circularDate = addDays(e.date, -1); }
@@ -378,7 +380,8 @@ document.addEventListener('change', async ev => {
   } else if (k === 'ev-poster' && t.files[0]) {
     try { e.poster = await evCompress(t.files[0], 1600, 0.8); evRefresh(true); } catch (err) { toast(err.message, 'err'); }
     t.value = '';
-    if (e.poster && aiEnabled()) { const b = $('[data-action="ev-ai"]'); if (b) evAI(b, true); }
+    if (e.poster && aiEnabled() && !state.aiNoCredit) { const b = $('[data-action="ev-ai"]'); if (b) evAI(b, true); }
+    else if (e.poster && state.aiNoCredit) toast('Poster added. The ChatGPT key has no credits, so please type the details below.', 'err');
     else if (e.poster) toast('Poster added — type the event details below (AI is off)');
   } else if (k === 'ev-photos' || k === 'ev-fb') {
     const list = k === 'ev-photos' ? e.photos : e.fbImages, max = k === 'ev-photos' ? EV_MAX_PHOTOS : EV_MAX_FB, files = [...t.files];
