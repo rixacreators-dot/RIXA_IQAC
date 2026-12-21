@@ -198,12 +198,12 @@ function cfSecHTML(x) {
   const c = state.cf, fl = c.files[x.id] || [], n = cfCount(c, x.id);
   const books = x.id === 'textbook' ? `<div class="cf-books">${c.books.map((b, i) => `<div class="cf-book"><input class="mom-input" data-cf-book="${i}" data-k="title" value="${esc(b.title)}" placeholder="Book title"><input class="mom-input" data-cf-book="${i}" data-k="author" value="${esc(b.author)}" placeholder="Author(s)"><input class="mom-input" data-cf-book="${i}" data-k="publisher" value="${esc(b.publisher)}" placeholder="Publisher"><input class="mom-input" data-cf-book="${i}" data-k="edition" value="${esc(b.edition)}" placeholder="Edition"><input class="mom-input" data-cf-book="${i}" data-k="yr" value="${esc(b.yr)}" placeholder="Year"><button class="act del" data-action="cf-book-del" data-i="${i}" title="Remove book">${icon('trash')}</button></div>`).join('')}
     <button class="btn sm" data-action="cf-book-add">${icon('plus')} Add another book</button></div>` : '';
-  const asg = x.id === 'assignment' ? `<div class="cf-books"><div class="muted small">Type only the questions — the sheet is made in the department's Assignment format with the subject details above.</div>${(c.assignments || []).map((a, i) => `<div class="cf-asg"><div class="cf-asg-h"><label class="small"><b>Assignment No</b> <input class="mom-input" style="width:70px;display:inline-block" data-cf-as="${i}" data-k="no" value="${esc(a.no)}"></label><span class="muted small cf-qn" data-qn="${i}">${cfQs(a).length} questions</span><span style="flex:1"></span><button class="btn sm" data-action="cf-as-word" data-i="${i}">${icon('download')} Word</button><button class="btn sm" data-action="cf-as-print" data-i="${i}">${icon('printer')} Print / PDF</button><button class="act del" data-action="cf-as-del" data-i="${i}" title="Remove">${icon('trash')}</button></div><textarea class="mom-input" rows="6" data-cf-as="${i}" data-k="topics" placeholder="One question / topic per line&#10;Define research methodology and its features&#10;Utilities of research">${esc(a.topics)}</textarea></div>`).join('')}<button class="btn sm primary" data-action="cf-as-add">${icon('plus')} Add Assignment Sheet</button></div>` : '';
+  const asg = x.id === 'assignment' ? `<div class="cf-books"><div class="muted small">Upload the questions file (or type them) — the sheet is made in the department's Assignment format with the subject details above.</div>${(c.assignments || []).map((a, i) => `<div class="cf-asg"><div class="cf-asg-h"><label class="small"><b>Assignment No</b> <input class="mom-input" style="width:70px;display:inline-block" data-cf-as="${i}" data-k="no" value="${esc(a.no)}"></label><span class="muted small cf-qn" data-qn="${i}">${cfQs(a).length} questions</span><span style="flex:1"></span><button class="btn sm" data-action="cf-as-word" data-i="${i}">${icon('download')} Word</button><button class="btn sm" data-action="cf-as-print" data-i="${i}">${icon('printer')} Print / PDF</button><button class="act del" data-action="cf-as-del" data-i="${i}" title="Remove">${icon('trash')}</button></div><textarea class="mom-input" rows="6" data-cf-as="${i}" data-k="topics" placeholder="One question / topic per line&#10;Define research methodology and its features&#10;Utilities of research">${esc(a.topics)}</textarea></div>`).join('')}<div class="btn-group"><label class="btn sm primary" style="cursor:pointer">${icon('upload')} Upload Questions (PDF / Word) → SOP sheet<input type="file" accept=".pdf,.docx,.txt,application/pdf" hidden data-change="cf-asq"></label><button class="btn sm" data-action="cf-as-add">${icon('plus')} Type questions</button></div></div>` : '';
   return `<div class="cf-sec ${n ? 'ok' : ''} ${cfSel() === x.id ? 'sel' : ''}" data-sec="${x.id}"><div class="cf-sec-h" data-action="cf-sel" data-sec="${x.id}" style="cursor:pointer" title="Click to preview"><div><b>${x.name}</b><div class="muted small">${x.hint}</div></div>
       <span class="badge ${n ? 'b-green' : 'b-amber'}">${n ? n + (n === 1 ? ' item' : ' items') : 'Pending'}</span></div>
     ${books}${asg}
     ${fl.length ? `<div class="cf-files">${fl.map((f, i) => `<div class="cf-file">${icon(cfIcon(f))}<span class="cf-fn" title="${esc(f.name)}">${esc(f.name)}</span><span class="muted small">${fmtSize(f.size)}</span><button class="act" data-action="cf-dl" data-sec="${x.id}" data-i="${i}" title="Download">${icon('download')}</button><button class="act del" data-action="cf-file-del" data-sec="${x.id}" data-i="${i}" title="Remove">${icon('trash')}</button></div>`).join('')}</div>` : ''}
-    <label class="btn sm" style="cursor:pointer">${icon('upload')} Upload ${x.id === 'textbook' ? 'Text Book' : x.name}<input type="file" multiple hidden data-change="cf-up" data-sec="${x.id}"></label></div>`;
+    <label class="btn sm" style="cursor:pointer">${icon('upload')} ${x.id === 'textbook' ? 'Upload Text Book' : x.id === 'assignment' ? 'Attach a file (optional)' : 'Upload ' + x.name}<input type="file" multiple hidden data-change="cf-up" data-sec="${x.id}"></label></div>`;
 }
 function cfPrev(full) {
   const el = $('#cfPreview'); if (!el) return;
@@ -250,6 +250,86 @@ document.addEventListener('change', async ev => {
     } catch (err) { toast(`Could not upload “${f.name}”: ${err.message || 'read error'}`, 'err'); }
   }
   cfRefresh();
+});
+
+/* ---------- read the questions out of an uploaded file (PDF, Word .docx or text) ---------- */
+const CF_PDFJS = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+function cfLoadPdfJs() {
+  if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+  return new Promise((res, rej) => {
+    const s = document.createElement('script'); s.src = CF_PDFJS + 'pdf.min.js';
+    s.onload = () => { window.pdfjsLib.GlobalWorkerOptions.workerSrc = CF_PDFJS + 'pdf.worker.min.js'; res(window.pdfjsLib); };
+    s.onerror = () => rej(new Error('Could not load the PDF reader (check the internet connection)'));
+    document.head.appendChild(s);
+  });
+}
+async function cfPdfText(file) {
+  const lib = await cfLoadPdfJs(), pdf = await lib.getDocument({ data: await file.arrayBuffer() }).promise, lines = [];
+  for (let n = 1; n <= pdf.numPages; n++) {
+    const items = (await (await pdf.getPage(n)).getTextContent()).items.filter(i => i.str.trim());
+    const rows = [];
+    items.sort((a, b) => b.transform[5] - a.transform[5] || a.transform[4] - b.transform[4]);
+    items.forEach(i => { const y = i.transform[5], r = rows.find(q => Math.abs(q.y - y) < 3); if (r) r.t.push(i); else rows.push({ y, t: [i] }); });
+    rows.sort((a, b) => b.y - a.y).forEach(r => lines.push(r.t.sort((a, b) => a.transform[4] - b.transform[4]).map(i => i.str.trim()).join(' ')));
+  }
+  return lines.join('\n');
+}
+async function cfDocxText(file) {
+  const buf = new Uint8Array(await file.arrayBuffer()), dv = new DataView(buf.buffer);
+  let e = buf.length - 22; while (e > 0 && dv.getUint32(e, true) !== 0x06054b50) e--;
+  if (e <= 0) throw new Error('This is not a Word (.docx) file');
+  let p = dv.getUint32(e + 16, true);
+  for (let n = dv.getUint16(e + 10, true); n > 0; n--) {
+    const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true), nl = dv.getUint16(p + 28, true), xl = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true), off = dv.getUint32(p + 42, true);
+    const name = new TextDecoder().decode(buf.subarray(p + 46, p + 46 + nl));
+    if (name === 'word/document.xml') {
+      const start = off + 30 + dv.getUint16(off + 26, true) + dv.getUint16(off + 28, true), raw = buf.subarray(start, start + csize);
+      const xml = method === 0 ? new TextDecoder().decode(raw) : await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
+      return xml.split('</w:p>').map(par => (par.match(/<w:t[^>]*>[^<]*<\/w:t>|<w:tab\/>/g) || []).map(t => t === '<w:tab/>' ? ' ' : t.replace(/<[^>]+>/g, '')).join('')).join('\n')
+        .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'");
+    }
+    p += 46 + nl + xl + cl;
+  }
+  throw new Error('Could not read this Word file');
+}
+async function cfFileText(file) {
+  const n = file.name.toLowerCase();
+  if (/\.pdf$/.test(n) || file.type === 'application/pdf') return cfPdfText(file);
+  if (/\.docx$/.test(n)) return cfDocxText(file);
+  if (/\.(txt|csv|md)$/.test(n) || /^text\//.test(file.type)) return file.text();
+  throw new Error('Use a PDF, Word (.docx) or text file');
+}
+/* the questions, without numbers, column headings, course details and signatures */
+const CF_SKIP = /^(course\s*code|course\s*name|name of the course|assignment\s*no|s\.?\s*no\b|reg\.?\s*no|name of the student|topic of the assignment|submitted on|marks\s*secured|remarks|staff\s*in\s*charge|hod\b|head of|rathinam|page\s*\d+)/i;
+function cfParseQs(text) {
+  const lines = String(text).split(/\r?\n/).map(l => l.replace(/\s+/g, ' ').trim()).filter(l => l && !CF_SKIP.test(l) && !/^(marks|secured)$/i.test(l));
+  const num = /^(?:q(?:uestion)?\.?\s*)?(\d{1,3})\s*[.):\-]?\s+(?=\S)/i, lone = /^\d{1,3}$/;   /* "12 text", or a number alone on its line (its text is on the line before or after) */
+  const items = [];
+  if (lines.filter(l => num.test(l) || lone.test(l)).length >= 2) lines.forEach(l => {
+    const last = items[items.length - 1];
+    if (lone.test(l)) {
+      if (last && last.cont && last.n + 1 === +l) { items.push({ n: +l, t: last.cont }); last.t = last.t.slice(0, last.t.length - last.cont.length - 1); last.cont = ''; }   /* the text came before its number */
+      else items.push({ n: +l, t: '' });
+    } else if (num.test(l)) items.push({ n: +l.match(num)[1], t: l.replace(num, '') });
+    else if (last) { last.t = (last.t + ' ' + l).trim(); if (!last.cont) last.cont = l; else last.cont = ''; }
+  });
+  else lines.filter(l => !/^[\d\s.]+$/.test(l)).forEach(l => items.push({ n: 0, t: l }));
+  return items.map(i => i.t.trim()).filter(q => q.length > 2);
+}
+document.addEventListener('change', async ev => {
+  const t = ev.target, c = state.cf;
+  if (!c || !t.dataset || t.dataset.change !== 'cf-asq' || !t.files[0]) return;
+  const f = t.files[0]; t.value = '';
+  try {
+    toast(`Reading questions from “${f.name}”…`);
+    const qs = cfParseQs(await cfFileText(f));
+    if (!qs.length) return toast('No questions found in this file — type them in the box instead', 'err');
+    const a = c.assignments, m = f.name.match(/(\d+)/);
+    a.push({ id: Store.uid('as'), no: String(a.length + 1), topics: qs.join('\n') });
+    state.cfSel = 'assignment'; state.cfFile = 0;
+    cfRefresh(); cfPrev(true);
+    toast(`${qs.length} questions read — check them, then print or download the sheet`);
+  } catch (err) { toast(err.message || 'Could not read the file', 'err'); }
 });
 
 /* ---------- save / open / list ---------- */
