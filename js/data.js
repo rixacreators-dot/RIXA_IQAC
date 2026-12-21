@@ -233,7 +233,7 @@ function buildSeed() {
 const DEFAULT_REPORT_TYPES = [
   { id: 'mom', name: 'MoM Report', desc: 'Minutes of department meetings in the IQAC format', icon: 'message', assignee: 'u1' },
   { id: 'event', name: 'Event Report', desc: 'Event report, circular, poster, photos, feedback summary and attendance', icon: 'calendar', assignee: 'u1' },
-  { id: 'coursefile', name: 'Course File', desc: 'Subject-wise course file: Text Book, Lesson Plan, Assignment, Seminar, Study Material, Question Bank, Question Paper, CIA', icon: 'file', assignee: 'u1' },
+  { id: 'coursefile', name: 'Course File', desc: 'Subject-wise course file: Text Book and Assignment sheets', icon: 'file', assignee: 'u1' },
   { id: 'naacfiles', name: 'NAAC File Allotment', desc: 'NAAC files, file numbers and the faculty in charge of each', icon: 'archive', assignee: 'u1' },
 ];
 /* The university's schools (in website order); icon + tint for the Select School cards */
@@ -321,6 +321,7 @@ const Store = {
     if (!Array.isArray(s.schools) || !s.schools.length) s.schools = [{ id: 's1', name: s.school, departments: [{ id: 'd1', name: s.department }] }];
     if (!Array.isArray(s.reportTypes)) s.reportTypes = [];
     DEFAULT_REPORT_TYPES.forEach(r => { if (!s.reportTypes.some(x => x.id === r.id)) s.reportTypes.push({ ...r }); });
+    { const cf = s.reportTypes.find(x => x.id === 'coursefile'), df = DEFAULT_REPORT_TYPES.find(x => x.id === 'coursefile'); if (cf && df) cf.desc = df.desc; }
     if (!this.data.moms) this.data.moms = [];
     if (!s.deptStaff) s.deptStaff = seedDeptStaff();
     if (s.schoolsV !== 2) { migrateSchools(this.data); s.schoolsV = 2; }

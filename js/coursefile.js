@@ -5,7 +5,8 @@
    subject and stored apart from the list (cfm_<id>) so each cloud
    save stays small.
    ========================================================== */
-const CF_SECTIONS = [
+/* All SOP items. Only CF_SECTIONS are shown for now; the rest are added back one by one (move an entry from CF_LATER into CF_SECTIONS). */
+const CF_ALL = [
   { id: 'textbook', name: 'Text Book', hint: 'Text book / reference book details, with the book (PDF) or its cover & index pages', icon: 'file' },
   { id: 'lesson', name: 'Lesson Plan', hint: 'Unit-wise lesson plan for the semester', icon: 'clipboard' },
   { id: 'assignment', name: 'Assignment', hint: 'Assignment questions and student submissions / marks', icon: 'edit' },
@@ -15,9 +16,29 @@ const CF_SECTIONS = [
   { id: 'qpaper', name: 'Question Paper', hint: 'Question papers with the scheme / answer key', icon: 'file' },
   { id: 'cia', name: 'CIA', hint: 'Continuous Internal Assessment — papers, marks and analysis', icon: 'check' },
 ];
+const CF_NOW = ['textbook', 'assignment'];
+const CF_SECTIONS = CF_ALL.filter(x => CF_NOW.includes(x.id));
+const CF_MAX_BIG = 50 * 1024 * 1024;   /* files kept in Supabase Storage (up to 50 MB each) */
 const CF_MAX_FILE = 1.5 * 1024 * 1024, CF_MAX_TOTAL = 3.2e6;   /* bytes of stored text per subject (cloud rows must stay under ~4.5 MB) */
 const CF_SEMS = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII'];
 
+/* big files: ask the server for a signed upload URL, then send the file straight to Supabase Storage */
+async function cfFilesApi(body) {
+  const r = await fetch('/api/files', { method: 'POST', headers: { 'Content-Type': 'application/json', ...Auth.headers() }, body: JSON.stringify(body) });
+  let j = null; try { j = await r.json(); } catch { /* not JSON */ }
+  if (!j || !j.ok) throw new Error((j && j.error) || 'File server did not answer (HTTP ' + r.status + ')');
+  return j;
+}
+const cfBig = () => typeof Cloud !== 'undefined' && Cloud.status === 'ok';
+async function cfUploadBig(file) {
+  const j = await cfFilesApi({ op: 'sign', name: file.name });
+  const fd = new FormData(); fd.append('cacheControl', '3600'); fd.append('', file);
+  const r = await fetch(j.url, { method: 'PUT', body: fd });
+  if (!r.ok) { let m = ''; try { m = (await r.json()).message || ''; } catch { /* ignore */ } throw new Error(m || 'Upload failed (HTTP ' + r.status + ')'); }
+  return j.path;
+}
+function cfPaths(c) { const out = []; CF_SECTIONS.forEach(x => ((c && c.files && c.files[x.id]) || []).forEach(f => { if (f.path) out.push(f.path); })); return out; }
+function cfDropStored(paths) { if (paths.length && cfBig()) cfFilesApi({ op: 'del', paths }).catch(() => {}); }
 function cfMediaKey(id) { return 'cfm_' + id; }
 function cfFor(school, dept) { return (D().courseFiles || []).filter(c => c.school === school.name && c.department === dept.name); }
 function cfAY() { const d = new Date(), y = d.getMonth() >= 5 ? d.getFullYear() : d.getFullYear() - 1; return `${y}-${String(y + 1).slice(2)}`; }
@@ -89,7 +110,7 @@ function cfDocHTML(c) {
     <h3 class="u">COURSE FILE — INDEX</h3>
     <table class="kv">${[['Department', c.department], ['School', c.school], ['Subject Code', c.code], ['Subject Name', c.name], ['Faculty', c.faculty], ['Class / Semester', [c.className, c.semester && 'Semester ' + c.semester].filter(Boolean).join(' · ')], ['Academic Year', c.year], ['Credits', c.credits]]
       .filter(r => r[1]).map(([k, v]) => `<tr><td class="k"><b>${k}</b></td><td class="c">:</td><td>${esc(v)}</td></tr>`).join('')}</table>
-    <p class="b" style="margin-top:14px">Contents of the Course File (as per SOP)</p>
+    <p class="b" style="margin-top:14px">Contents of the Course File</p>
     <table class="grid"><thead><tr><th style="width:7%">S.No</th><th style="width:22%">Item</th><th>Documents</th><th style="width:14%">Status</th></tr></thead><tbody>${rows}</tbody></table>
     ${c.notes ? `<p class="b">Remarks</p><p class="j" style="text-indent:0">${esc(c.notes)}</p>` : ''}
     ${evSig(['Faculty', 'Head of the Department', 'Dean', 'Director-IQAC'])}</div>`;
@@ -166,12 +187,18 @@ document.addEventListener('change', async ev => {
   for (const f of files) {
     try {
       let data, type = f.type || 'application/octet-stream', size = f.size;
+      if (cfBig()) {
+        if (f.size > CF_MAX_BIG) { toast(`“${f.name}” is ${fmtSize(f.size)} — the limit is 50 MB per file.`, 'err'); continue; }
+        toast(`Uploading “${f.name}” (${fmtSize(f.size)})…`);
+        const path = await cfUploadBig(f);
+        c.files[sec].push({ id: Store.uid('f'), name: f.name, type, size, path }); cfRefresh(); continue;
+      }
       if (/^image\//.test(type) && f.size > 250 * 1024) { data = await evCompress(f, 1800, 0.8); type = 'image/jpeg'; size = Math.round(data.length * .75); }
       else data = await readFile(f);
-      if (data.length > CF_MAX_FILE * 1.34) { toast(`“${f.name}” is ${fmtSize(f.size)} — files above 1.5 MB can't be stored. Compress it or split it.`, 'err'); continue; }
+      if (data.length > CF_MAX_FILE * 1.34) { toast(`“${f.name}” is ${fmtSize(f.size)} — files above 1.5 MB need the cloud database to be connected (Settings). Compress it or connect Supabase.`, 'err'); continue; }
       if (cfTotalSize(c) + data.length > CF_MAX_TOTAL) { toast(`This subject's storage is full — remove a file before adding “${f.name}”.`, 'err'); break; }
       c.files[sec].push({ id: Store.uid('f'), name: f.name, type, size, data });
-    } catch (err) { toast(`Could not read “${f.name}”`, 'err'); }
+    } catch (err) { toast(`Could not upload “${f.name}”: ${err.message || 'read error'}`, 'err'); }
   }
   cfRefresh();
 });
@@ -181,10 +208,12 @@ function cfSave() {
   const c = state.cf;
   if (!c.name.trim()) return toast('Enter the subject name', 'err');
   const files = {}, meta = JSON.parse(JSON.stringify(c));
-  CF_SECTIONS.forEach(x => { files[x.id] = {}; meta.files[x.id] = (c.files[x.id] || []).map(({ data, ...m }) => { files[x.id][m.id] = data; return m; }); });
+  CF_SECTIONS.forEach(x => { files[x.id] = {}; meta.files[x.id] = (c.files[x.id] || []).map(({ data, ...m }) => { if (data) files[x.id][m.id] = data; return m; }); });
   meta.books = meta.books.filter(b => b.title.trim() || b.author.trim());
   if (!meta.books.length) meta.books = [{ title: '', author: '', publisher: '', edition: '', yr: '' }];
   meta.updated = today();
+  const prev = (D().courseFiles || []).find(x => x.id === meta.id);
+  if (prev) { const keep = new Set(cfPaths(c)); cfDropStored(cfPaths(prev).filter(p => !keep.has(p))); }
   if (!meta.id) meta.id = Store.uid('cf');
   const list = D().courseFiles, i = list.findIndex(x => x.id === meta.id);
   if (i >= 0) list[i] = meta; else { list.unshift(meta); notify(`Course file added: ${meta.name}`, '#/iqac/reports'); }
@@ -212,7 +241,7 @@ function cfListHTML(school, dept, head, can) {
       return `<tr><td><div class="title-cell" data-action="cf-open" data-id="${x.id}" style="cursor:pointer">${icon('file')} ${esc(x.name)}</div></td><td>${esc(x.code || '—')}</td><td class="small">${esc(x.faculty || '—')}</td><td class="small">${esc(x.className || '—')} · ${esc(x.semester)}</td>
       <td><span class="badge ${n === tot ? 'b-green' : n ? 'b-blue' : 'b-amber'}">${n} / ${tot} items</span></td>
       <td><div class="actions"><button class="act" title="Open / upload" data-action="cf-open" data-id="${x.id}">${icon('edit')}</button><button class="act" title="Index (Word)" data-action="cf-word-saved" data-id="${x.id}">${icon('download')}</button><button class="act" title="Index (Print / PDF)" data-action="cf-print-saved" data-id="${x.id}">${icon('printer')}</button>${can ? `<button class="act del" title="Delete" data-action="cf-del" data-id="${x.id}">${icon('trash')}</button>` : ''}</div></td></tr>`; }).join('')}
-  </tbody></table></div>` : `<div class="empty">${icon('file')}<h3>No course files yet for ${esc(dept.name)}</h3><p class="muted">Add a subject, then upload its Text Book, Lesson Plan, Assignment, Seminar, Study Material, Question Bank, Question Paper and CIA in the SOP order.</p>${btn}</div>`}</div>`;
+  </tbody></table></div>` : `<div class="empty">${icon('file')}<h3>No course files yet for ${esc(dept.name)}</h3><p class="muted">Add a subject, then add its Text Book and Assignment sheets.</p>${btn}</div>`}</div>`;
 }
 
 const CourseFileActions = {
@@ -227,7 +256,7 @@ const CourseFileActions = {
   'cf-book-add': () => { state.cf.books.push({ title: '', author: '', publisher: '', edition: '', yr: '' }); cfRefresh(); },
   'cf-book-del': el => { const b = state.cf.books; b.splice(+el.dataset.i, 1); if (!b.length) b.push({ title: '', author: '', publisher: '', edition: '', yr: '' }); cfRefresh(); },
   'cf-file-del': el => { state.cf.files[el.dataset.sec].splice(+el.dataset.i, 1); cfRefresh(); },
-  'cf-dl': el => { const f = state.cf.files[el.dataset.sec][+el.dataset.i]; if (f && f.data) downloadDataURL(f.data, f.name); else toast('File not available', 'err'); },
+  'cf-dl': async el => { const f = state.cf.files[el.dataset.sec][+el.dataset.i]; if (f && f.path) { try { const j = await cfFilesApi({ op: 'get', path: f.path }); downloadDataURL(j.url + (j.url.includes('?') ? '&' : '?') + 'download=' + encodeURIComponent(f.name), f.name); } catch (err) { toast(err.message, 'err'); } } else if (f && f.data) downloadDataURL(f.data, f.name); else toast('File not available', 'err'); },
   'cf-create': el => {
     const { school, dept } = orgFind(el.dataset.s, el.dataset.d); if (!school || !dept) return;
     state.cfCtx = { school: school.name, department: dept.name, back: `#/iqac/reports/${school.id}/${dept.id}/coursefile` };
@@ -239,7 +268,7 @@ const CourseFileActions = {
   'cf-del': el => {
     const x = D().courseFiles.find(r => r.id === el.dataset.id); if (!x) return;
     confirmDialog(`Delete the course file “${esc(x.name)}” with all its uploaded files? This cannot be undone.`, () => {
-      D().courseFiles = D().courseFiles.filter(r => r.id !== x.id); D()[cfMediaKey(x.id)] = null;
+      cfDropStored(cfPaths(x)); D().courseFiles = D().courseFiles.filter(r => r.id !== x.id); D()[cfMediaKey(x.id)] = null;
       if (state.cf && state.cf.id === x.id) state.cf = null;
       Store.save(); rerender(); toast('Course file deleted');
     });
