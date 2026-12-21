@@ -329,7 +329,7 @@ function route() {
   const main = $('#main');
   const pages = {
     dashboard: pageDashboard, iqac: pageIQAC, naac: pageNAAC, nba: pageNBA, aqar: pageAQAR,
-    repo: pageRepo, mom: pageMoM, event: pageEvent, sop: pageSOP, reports: pageReports, users: pageUsers, settings: pageSettings,
+    repo: pageRepo, mom: pageMoM, event: pageEvent, coursefile: pageCourseFile, sop: pageSOP, reports: pageReports, users: pageUsers, settings: pageSettings,
   };
   const fn = pages[section];
   main.innerHTML = fn ? fn(sub) : `<div class="card empty">${icon('info')}<h3>Page not found</h3><a class="btn" href="#/dashboard">Back to Dashboard</a></div>`;
@@ -484,7 +484,7 @@ function momsFor(school, dept) {
   const s = D().settings;
   return D().moms.filter(m => (m.school || s.school) === school.name && (m.department || s.department) === dept.name);
 }
-function reportCount(rt, school, dept) { if (rt.id === 'naacfiles') { const k = naacKey(school.name, dept.name), x = (D().naacFiles || {})[k]; return x ? x.items.length : 0; } return rt.id === 'mom' ? momsFor(school, dept).length : rt.id === 'event' ? eventsFor(school, dept).length : 0; }
+function reportCount(rt, school, dept) { if (rt.id === 'naacfiles') { const k = naacKey(school.name, dept.name), x = (D().naacFiles || {})[k]; return x ? x.items.length : 0; } return rt.id === 'mom' ? momsFor(school, dept).length : rt.id === 'event' ? eventsFor(school, dept).length : rt.id === 'coursefile' ? cfFor(school, dept).length : 0; }
 function userName(id) { const u = D().users.find(x => x.id === id); return u ? u.name : 'Not assigned'; }
 function canCreateReport(rt) {
   const me = Session.get(); if (!me) return false;
@@ -529,6 +529,7 @@ function pageIQACReports() {
   const head = pageHead(esc(rt.name), `${esc(dept.name)} · ${esc(school.name)} · Assigned to <b>${esc(userName(rt.assignee))}</b>`, assign + newBtn, iqacCrumbs(school, dept, rt));
   if (rt.id === 'naacfiles') return naacFilesView(school, dept, rt, pageHead(esc(rt.name), `${esc(dept.name)} · ${esc(school.name)} · Managed by <b>${esc(userName(rt.assignee))}</b>`, assign, iqacCrumbs(school, dept, rt)));
   if (rt.id === 'event') return evListHTML(school, dept, head, can);
+  if (rt.id === 'coursefile') return cfListHTML(school, dept, head, can);
   if (rt.id !== 'mom') return `${head}<div class="card empty">${icon('file')}<h3>No generator for “${esc(rt.name)}” yet</h3><p class="muted">Upload these reports in the Data Repository for now.</p><a class="btn" href="#/repo">${icon('upload')} Open Data Repository</a></div>`;
   const list = momsFor(school, dept);
   return `${head}
@@ -1502,7 +1503,7 @@ const Actions = {
   'backup': () => { downloadBlob(JSON.stringify(D(), null, 2), `iqac_portal_backup_${today()}.json`, 'application/json'); toast('Backup exported'); },
   'reset-data': () => confirmDialog('Clear ALL portal data and start empty? This cannot be undone — export a backup first.', () => { Store.reset(); state.selected.clear(); state.mom = null; shellMounted = false; route(); toast('All data cleared'); }, 'Clear'),
 };
-Object.assign(Actions, MomActions, EventActions);
+Object.assign(Actions, MomActions, EventActions, CourseFileActions);
 
 const InputHandlers = {
   'sop-search': v => { state.sopSearch = v; },
