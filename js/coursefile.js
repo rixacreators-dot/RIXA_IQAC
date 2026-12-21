@@ -53,7 +53,7 @@ function cfQs(a) { return String(a.topics || '').split('\n').map(t => t.trim().r
 const MMPX = 3.7795;   /* px per mm at 96 dpi */
 const CF_CSS = `.as-page,.as-page *{box-sizing:border-box}
 .as-page{font-family:"Times New Roman",serif;font-size:10.5pt;line-height:1.2;color:#000;background:#fff}
-.as-page.pgbox{box-sizing:border-box;width:210mm;height:296mm;padding:12mm;overflow:hidden;page-break-after:always;position:relative}
+.as-page.pgbox{box-sizing:border-box;width:210mm;height:296mm;padding:12mm;overflow:hidden;page-break-after:always;position:relative;display:flex;flex-direction:column}
 .as-page.pgbox.WordSection2{width:297mm;height:209mm}
 .as-page.pgbox:last-child{page-break-after:auto}
 .as-page .lh{height:22mm;margin:0 0 3mm;text-align:center;overflow:hidden}
@@ -68,7 +68,9 @@ const CF_CSS = `.as-page,.as-page *{box-sizing:border-box}
 .as-page table.t th{text-align:center;font-weight:bold;height:auto;padding:3px 4px}
 .as-page table.t td.n{text-align:center}
 .as-page table.t.gr{font-size:9pt}
-.as-page table.sg{margin-top:14mm;font-weight:bold}
+.as-page .sgw{margin-top:auto;padding-top:8mm}
+.as-page table.sg{font-weight:bold}
+.as-page table.t.rh1 td{height:5.6mm}.as-page table.t.rh2 td{height:5.2mm}.as-page table.t.rh3 td{height:4.8mm}
 .as-page table.sh td{padding:2px 0;font-size:11.5pt;font-weight:bold}
 @page WordSection2{size:29.7cm 21cm;mso-page-orientation:landscape;margin:0}
 div.WordSection2{page:WordSection2}`;
@@ -77,16 +79,16 @@ function cfLH() {
   return src ? `<div class="lh"><img src="${src}" height="83" alt="Letterhead"></div>` : `<div class="lh"><div class="lh-text">${esc(D().settings.institution)}</div></div>`;
 }
 const cfBox = (inner, land) => `<div class="as-page pgbox${land ? ' WordSection2' : ''}">${inner}</div>`;
-const CF_SIGN = '<table class="sg"><tr><td style="text-align:left">Staff In charge</td><td style="text-align:right">HoD</td></tr></table>';
+const cfSig = (l, r) => `<div class="sgw"><table class="sg"><tr><td style="text-align:left">${l}</td><td style="text-align:right">${r}</td></tr></table></div>`;
+const CF_SIGN = cfSig('Staff In charge', 'HoD');
 const cfDetails = c => `<p><b>Course Code:</b> ${esc(c.code)}</p><p><b>Course Name:</b> ${esc(c.name)}</p><p><b>Name of the Course Handling Faculty:</b> ${esc(c.faculty)}</p>`;
 
-/* Measures the rows in a hidden copy of the table, then fills the pages one by one: the table continues on the next page,
-   and the signature line always lands on the last page (on a page of its own only if it does not fit under the last row). */
-function cfPaged(o) {
+/* One layout pass at row-height variant v: measure the rows in a hidden copy, then fill the pages. */
+function cfLayout(o, v) {
   const land = !!o.land, pw = land ? 297 : 210, ph = land ? 210 : 297;
   const W = (pw - 24) * MMPX, H = (ph - 24) * MMPX - 8, lhH = 25 * MMPX;
   const colg = `<colgroup>${o.cols.map(w => `<col style="width:${w}">`).join('')}</colgroup>`;
-  const tbl = (head, rows) => `<table class="t ${o.tcls || ''}">${colg}${head}<tbody>${rows}</tbody></table>`;
+  const tbl = (head, rows) => `<table class="t ${o.tcls || ''} rh${v}">${colg}${head}<tbody>${rows}</tbody></table>`;
   const m = document.createElement('div');
   m.className = 'as-page'; m.style.cssText = `position:absolute;left:-99999px;top:0;width:${W}px;visibility:hidden`;
   m.innerHTML = `<style>${CF_CSS}</style><div style="display:flow-root">${o.top}${o.title}</div>${tbl(o.head, o.rows.join(''))}<div style="display:flow-root">${o.sig}</div>`;
@@ -101,10 +103,25 @@ function cfPaged(o) {
     while (i < hs.length && (hs[i] <= avail || i === from)) { avail -= hs[i]; i++; }
     pages.push({ from, to: i, avail });
   } while (i < hs.length);
-  if (pages[pages.length - 1].avail < sigH) pages.push({ from: i, to: i, avail: H });
+  return { pages, tbl, hs, sigH, H, lhH, sigFits: pages[pages.length - 1].avail >= sigH };
+}
+/* The signature line always sits at the bottom of the LAST page of rows — never alone on an extra page.
+   If it does not fit, the rows are made a little shorter (6 → 4.8 mm) until it does; only if even that fails,
+   the last few rows move to a new page together with the signature. */
+function cfPaged(o) {
+  let L = null;
+  for (let v = 0; v < 4; v++) { L = cfLayout(o, v); L.v = v; if (L.sigFits) break; }
+  const { pages, tbl, hs, H, lhH } = L, land = !!o.land;
+  if (!L.sigFits) {
+    const last = pages[pages.length - 1], keep = Math.max(last.from + 1, last.to - 3);
+    if (keep < last.to) {
+      let used = 0; for (let k = keep; k < last.to; k++) used += hs[k];
+      pages.push({ from: keep, to: last.to, avail: H - (o.lhEvery ? lhH : 0) - used }); last.to = keep;
+    } else pages.push({ from: last.to, to: last.to, avail: H });
+  }
   return pages.map((p, k) => {
     const first = k === 0, last = k === pages.length - 1;
-    return cfBox(((first || o.lhEvery) ? cfLH() : '') + (first ? o.top + o.title : '')
+    return cfBox(((first || o.lhEvery) ? cfLH() : '') + (first ? `<div class="tp">${o.top}${o.title}</div>` : '')
       + (first || p.to > p.from ? tbl(first ? o.head : '', o.rows.slice(p.from, p.to).join('')) : '') + (last ? o.sig : ''), land);
   });
 }
@@ -180,7 +197,7 @@ async function cfLoadViewer() {
   else v.innerHTML = `<div class="empty" style="padding:30px 10px">${icon('file')}<h3>${esc(f.name)}</h3><p class="muted">This file type can't be previewed in the browser. Use the download button on the file.</p></div>`;
 }
 function cfMhtml(html, title) {
-  html = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40"><head><meta charset="utf-8"><title>${esc(title)}</title><style>@page{size:21cm 29.7cm;margin:1.2cm}${CF_CSS}.as-page.pgbox{padding:0;width:auto;height:auto;overflow:visible}@page WordSection2{size:29.7cm 21cm;mso-page-orientation:landscape;margin:1.2cm}</style></head><body>${html}</body></html>`;
+  html = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40"><head><meta charset="utf-8"><title>${esc(title)}</title><style>@page{size:21cm 29.7cm;margin:1.2cm}${CF_CSS}.as-page.pgbox{padding:0;width:auto;height:auto;overflow:visible;display:block}@page WordSection2{size:29.7cm 21cm;mso-page-orientation:landscape;margin:1.2cm}</style></head><body>${html}</body></html>`;
   const parts = [];
   html = html.replace(/src="data:([^;"]+);base64,([^"]+)"/g, (m, mime, b64) => { const loc = `file:///C:/cf/img${parts.length + 1}.${/png/.test(mime) ? 'png' : 'jpg'}`; parts.push({ mime, b64, loc }); return `src="${loc}"`; });
   const wrap = x => x.replace(/.{76}/g, '$&\r\n'), B = '----=_NextPart_CF_' + Date.now();
@@ -211,14 +228,14 @@ function cfSemPages(c) {
     top: topList, title: '<h4 class="u">LIST OF TOPICS FOR STUDENT CLASS SEMINAR</h4>',
     head: '<thead><tr><th>S. No</th><th>Name</th><th>Reg. No</th><th>Topic</th><th>Signature of Student</th></tr></thead>',
     rows: q.map((t, i) => `<tr><td class="n">${i + 1}</td><td></td><td></td><td>${esc(t)}</td><td></td></tr>`),
-    sig: '<table class="sg"><tr><td style="text-align:left">Signature of Course Handling Faculty</td><td style="text-align:right">Signature of HoD</td></tr></table>',
+    sig: cfSig('Signature of Course Handling Faculty', 'Signature of HoD'),
   });
   const grade = cfPaged({
     land: true, lhEvery: true, tcls: 'gr', cols: ['5%', '13%', '7%', '23%', '8.5%', '8.5%', '9%', '8.5%', '7%', '10.5%'],
     top: topGrade, title: '<h4 class="u">STUDENT CLASS SEMINAR GRADE SHEET</h4>',
     head: '<thead><tr><th>S. No</th><th>Name</th><th>Reg. No</th><th>Topic</th><th>Criteria 1 (5)</th><th>Criteria 2 (5)</th><th>Criteria 3 (5)</th><th>Criteria 4 (5)</th><th>Total (20)</th><th>Feedback*</th></tr></thead>',
     rows: q.map((t, i) => `<tr><td class="n">${i + 1}</td><td></td><td></td><td>${esc(t)}</td>${'<td></td>'.repeat(6)}</tr>`),
-    sig: '<table class="sg"><tr><td style="text-align:left">Subject Handling Faculty</td><td style="text-align:right">HoD</td></tr></table>',
+    sig: cfSig('Subject Handling Faculty', 'HoD'),
   });
   return [...list, ...grade];
 }
