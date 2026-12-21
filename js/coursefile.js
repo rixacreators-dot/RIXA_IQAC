@@ -518,18 +518,22 @@ function cfTtBlank(c) {
   const ini = String(c.name || '').split(/\s+/).filter(w => /^[A-Za-z]/.test(w) && !/^(of|and|the|in)$/i.test(w)).map(w => w[0].toUpperCase()).join('') || 'SUB';
   return { deptLine: 'Department of ' + String(c.department).replace(/^Department of\s+/i, ''), ayLine: '', classLine: 'Class : ', cols: cfTtCols(CF_TT_HOURS), days: [...CF_DAYS], raw: {}, cells: {}, courses: [], course: { abbr: ini, code: c.code || '', title: c.name || '', L: '', T: '', P: '', C: '', TH: '', faculty: c.faculty || '', venue: '' } };
 }
-async function cfPdfItems(file) {
-  const lib = await cfLoadPdfJs(), pdf = await lib.getDocument({ data: await file.arrayBuffer() }).promise, pg = await pdf.getPage(1);
-  return (await pg.getTextContent()).items.filter(i => i.str.trim()).map(i => ({ s: i.str.trim(), x: i.transform[4], y: i.transform[5], w: i.width }));
+/* every page of the PDF (a department time table has one page per class) */
+async function cfPdfPages(file) {
+  const lib = await cfLoadPdfJs(), pdf = await lib.getDocument({ data: await file.arrayBuffer() }).promise, pages = [];
+  for (let n = 1; n <= pdf.numPages; n++) { const pg = await pdf.getPage(n); pages.push((await pg.getTextContent()).items.filter(i => i.str.trim()).map(i => ({ s: i.str.trim(), x: i.transform[4], y: i.transform[5], w: i.width }))); }
+  return pages;
 }
 function cfTtLines(items) {
   const rows = []; items.slice().sort((a, b) => b.y - a.y || a.x - b.x).forEach(i => { const r = rows.find(q => Math.abs(q.y - i.y) < 3); if (r) r.t.push(i); else rows.push({ y: i.y, t: [i] }); });
   return rows.map(r => ({ y: r.y, items: r.t.sort((a, b) => a.x - b.x), text: r.t.sort((a, b) => a.x - b.x).map(i => i.s).join(' ') }));
 }
+const cfTitleCase = s => s !== s.toUpperCase() ? s : s.toLowerCase().split(' ').map((w, i) => i && /^(of|and|the|in|for|with)$/.test(w) ? w : w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+/* one page = one class: its grid, its course table and its heading lines */
 function cfParseTT(items) {
   const dayRe = /^(mon|tues|wednes|thurs|fri|satur|sun)day$/i;
   const dayItems = items.filter(i => dayRe.test(i.s)).sort((a, b) => b.y - a.y);
-  if (dayItems.length < 3) throw new Error('Could not find the days (Monday…Friday) of a time table in this PDF');
+  if (dayItems.length < 3) throw new Error('Could not find the days (Monday…Friday) of a time table on this page');
   const topDay = dayItems[0].y, lastDay = dayItems[dayItems.length - 1].y, dayRight = Math.max(...dayItems.map(i => i.x + i.w));
   const hd = items.find(i => /^Day\b/.test(i.s)), y0 = hd ? hd.y : topDay + 40;
   /* hour / break columns from the heading row */
@@ -548,42 +552,113 @@ function cfParseTT(items) {
     if (di < 0) return;
     const key = days[di] + '|' + ci; raw[key] = ((raw[key] || '') + ' ' + i.s).trim();
   });
-  /* the course table under the grid */
-  const ab = items.find(i => /^Abbreviation$/i.test(i.s)), sig = items.find(i => /^Subject Handling/i.test(i.s));
+  /* the course table under the grid (wrapped titles / faculty names continue on the next line) */
+  const ab = items.find(i => /^Abbreviation$/i.test(i.s)), sig = items.find(i => /^(Subject Handling|Timetable Coordinator|With effect)/i.test(i.s));
   const courses = [];
   if (ab) {
     const sub = items.filter(i => /^[LTPC]$/.test(i.s) && i.y < ab.y && i.y > ab.y - 25), subY = sub.length ? sub[0].y : ab.y - 12;
-    const anchors = {}; sub.forEach(i => { anchors[i.s] = i.x + i.w / 2; }); const th = items.find(i => i.s === 'TH' && i.y < ab.y + 15 && i.y > ab.y - 15); if (th) anchors.TH = th.x + th.w / 2;
-    cfTtLines(items.filter(i => i.y < subY - 4 && (!sig || i.y > sig.y + 8))).forEach(ln => {
+    const anchors = {}; sub.forEach(i => { anchors[i.s] = i.x + i.w / 2; }); const th = items.find(i => /^TH/.test(i.s) && i.y < ab.y + 15 && i.y > ab.y - 15); if (th) anchors.TH = th.x + th.w / 2;
+    /* Rows are found from the L / T / P / C numbers (they sit in the middle of each row); every other cell goes to the nearest row
+       and to its column by the position of the column heading — so wrapped titles and abbreviations like "DOC - TP" stay in their row. */
+    const hdrX = re => { const h = items.find(i => i.y < ab.y + 16 && i.y > ab.y - 16 && re.test(i.s)); return h ? h.x : null; };
+    const fX = hdrX(/^Faculty/i), vX = hdrX(/^Venue/i), cX = hdrX(/^(Course Code|Course)$/i), lA = anchors.L;
+    const body = items.filter(i => i.y < subY - 4 && (!sig || i.y > sig.y + 6));
+    const rowYs = lA == null ? [] : body.filter(i => /^\d+$/.test(i.s) && Math.abs(i.x + i.w / 2 - lA) < 10).map(i => i.y).sort((a, b) => b - a);
+    let done = false;
+    if (rowYs.length && fX != null && vX != null && cX != null) {
+      const gap = rowYs.length > 1 ? Math.min(...rowYs.slice(1).map((y, k) => rowYs[k] - y)) : 20, maxd = Math.max(8, gap * 0.62), rows = rowYs.map(y => ({ y, items: [] }));
+      body.forEach(i => { let best = null, bd = 1e9; rows.forEach(r => { const d = Math.abs(r.y - i.y); if (d < bd) { bd = d; best = r; } }); if (best && bd <= maxd) best.items.push(i); });
+      const byPos = a => a.sort((p, q) => q.y - p.y || p.x - q.x).map(i => i.s).join(' ').replace(/\s+/g, ' ').replace(/\(\s+/g, '(').replace(/\s+\)/g, ')').trim();
+      rows.forEach(r => {
+        const cr = { abbr: '', code: '', title: '', L: '', T: '', P: '', C: '', TH: '', faculty: '', venue: '' }, ti = [], ai = [], fa = [], ve = [];
+        r.items.forEach(i => {
+          const ct = i.x + i.w / 2;
+          if (/^\d+$/.test(i.s) && Object.keys(anchors).some(a => Math.abs(anchors[a] - ct) < 14)) { let k = null, bd = 1e9; Object.keys(anchors).forEach(a => { const d = Math.abs(anchors[a] - ct); if (d < bd) { bd = d; k = a; } }); cr[k] = i.s; }
+          else if (i.x >= vX - 6) ve.push(i);
+          else if (i.x >= fX - 6) fa.push(i);
+          else if (i.x < cX - 4) ai.push(i);
+          else if (i.x < cX + 60 && /\d/.test(i.s) && !cr.code) cr.code = i.s;
+          else ti.push(i);
+        });
+        cr.abbr = byPos(ai.sort((p, q) => p.x - q.x)); cr.title = byPos(ti); cr.faculty = byPos(fa); cr.venue = byPos(ve);
+        if (cr.abbr && cr.code) courses.push(cr);
+      });
+      done = courses.length > 0;
+    }
+    let prev = null, prevY = 0;
+    if (!done) cfTtLines(items.filter(i => i.y < subY - 4 && (!sig || i.y > sig.y + 6))).forEach(ln => {
       const num = ln.items.filter(i => /^\d+$/.test(i.s)), txt = ln.items.filter(i => !/^\d+$/.test(i.s));
-      if (txt.length < 3) return;
-      const cr = { abbr: txt[0].s, code: txt[1].s, L: '', T: '', P: '', C: '', TH: '' };
-      if (txt.length >= 5) { cr.title = txt.slice(2, txt.length - 2).map(i => i.s).join(' '); cr.faculty = txt[txt.length - 2].s; cr.venue = txt[txt.length - 1].s; }
-      else if (txt.length === 4) { cr.title = txt[2].s; cr.faculty = txt[3].s; cr.venue = ''; }
-      else { cr.title = txt[2].s; cr.faculty = ''; cr.venue = ''; }
-      num.forEach(i => { let k = null, bd = 1e9; Object.keys(anchors).forEach(a => { const d = Math.abs(anchors[a] - (i.x + i.w / 2)); if (d < bd) { bd = d; k = a; } }); if (k) cr[k] = i.s; });
-      courses.push(cr);
+      if (txt.length >= 3 && /\d/.test(txt[1].s)) {
+        const cr = { abbr: txt[0].s, code: txt[1].s, L: '', T: '', P: '', C: '', TH: '', title: '', faculty: '', venue: '' };
+        if (txt.length >= 5) { cr.title = txt.slice(2, txt.length - 2).map(i => i.s).join(' '); cr.faculty = txt[txt.length - 2].s; cr.venue = txt[txt.length - 1].s; cr._fx = txt[txt.length - 2].x; }
+        else if (txt.length === 4) { cr.title = txt[2].s; cr.faculty = txt[3].s; cr._fx = txt[3].x; }
+        else cr.title = txt[2].s;
+        num.forEach(i => { let k = null, bd = 1e9; Object.keys(anchors).forEach(a => { const d = Math.abs(anchors[a] - (i.x + i.w / 2)); if (d < bd) { bd = d; k = a; } }); if (k) cr[k] = i.s; });
+        courses.push(cr); prev = cr; prevY = ln.y;
+      } else if (prev && prevY - ln.y < 18) {   /* a wrapped line of the row above */
+        txt.forEach(i => { if (prev._fx != null && i.x >= prev._fx - 6) prev.faculty = (prev.faculty + ' ' + i.s).trim(); else prev.title = (prev.title + ' ' + i.s).trim(); });
+        prevY = ln.y;
+      }
     });
+    courses.forEach(x => { delete x._fx; x.title = x.title.replace(/(\s*[-–]\s*)+$/, '').trim(); });
   }
-  /* the heading lines */
+  /* the heading lines, written the way the SOP time table has them */
   const top = cfTtLines(items.filter(i => i.y > y0 + 30)).map(l => l.text);
-  const tt = {
-    deptLine: top.find(l => /department|school|faculty of/i.test(l)) || top[0] || '', ayLine: top.find(l => /AY|20\d\d\s*[–-]\s*20\d\d|semester/i.test(l)) || '',
-    classLine: top.find(l => /^class\b/i.test(l)) || 'Class : ', cols: cols.map(({ c, ...x }) => x), days, raw, courses,
+  const dep = top.find(l => /^department\b/i.test(l)) || top.find(l => /department|school|faculty of/i.test(l)) || top[0] || '';
+  const ayRaw = top.find(l => /AY\b|20\d\d\s*[–-]\s*20\d\d|semester/i.test(l)) || '';
+  const yrs = ayRaw.match(/(20\d\d)\s*[–-]\s*(20\d\d)/), sem = ayRaw.match(/\b(Even|Odd)\b/i);
+  const clsRaw = top.find(l => /^class\s*[(:]/i.test(l)) || top.find(l => /^class\b/i.test(l)) || '';
+  const cm = clsRaw.match(/^Class\s*\([^)]*\)\s*:\s*(.*?)(?:\s*Class Tutor.*)?$/i);
+  return {
+    deptLine: cfTitleCase(dep), ayLine: /^AY\b/.test(ayRaw) || !yrs ? ayRaw : `AY ${yrs[1]} – ${yrs[2]}${sem ? ' – ' + sem[1][0].toUpperCase() + sem[1].slice(1).toLowerCase() + ' Semester' : ''}`,
+    classLine: cm ? 'Class : ' + cm[1].replace(/[\s\/–-]+$/, '') : (clsRaw || 'Class : '), cols: cols.map(({ c, ...x }) => x), days, raw, courses,
   };
-  return tt;
 }
-/* pick the subject (by name / code) and keep only its hours */
+async function cfParseTTFile(file) {
+  const pages = [], courses = []; let firstErr = '';
+  (await cfPdfPages(file)).forEach(items => {
+    try { const pg = cfParseTT(items); pg.courses.forEach(x => courses.push({ ...x, pg: pages.length })); const { courses: _c, ...rest } = pg; pages.push(rest); }
+    catch (e) { firstErr = firstErr || e.message; }
+  });
+  if (!pages.length) throw new Error(firstErr || 'No time table found in this PDF');
+  return { pages, courses };
+}
+const cfWordsOf = s => String(s || '').toLowerCase().split(/[^a-z0-9]+/).filter(w => w.length > 2 && !/^(and|the|for|with|core|elective|practical|theory|course|lab)$/.test(w));
+/* which abbreviations does a cell hold? ("DIR / AR - P" → DIR, AR - P; the longest abbreviation is taken first) */
+function cfCellAbbrs(text, abbrs) {
+  let t = ' ' + String(text).replace(/\s+/g, ' ') + ' '; const out = [];
+  [...new Set(abbrs)].sort((a, b) => b.length - a.length).forEach(a => {
+    const re = new RegExp('(^|[\\s,/&+])' + a.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+') + '(?=$|[\\s,/&+])');
+    if (re.test(t)) { out.push(a); t = t.replace(re, ' '); }
+  });
+  return out;
+}
+/* the course of the file that matches this subject's name / code (best match over ALL pages); -1 if none */
+function cfTtMatch(tt, c) {
+  const nm = cfNorm(c.name), cd = String(c.code || '').toUpperCase(), cw = cfWordsOf(c.name); let best = -1, score = 0, ties = 0;
+  tt.courses.forEach((x, i) => {
+    const xt = cfNorm(x.title), xc = String(x.code || '').toUpperCase(); let s = 0;
+    if (cd && xc === cd) s = 10;
+    else if (nm && xt === nm) s = 9;
+    else if (nm && xt && (xt.includes(nm) || nm.includes(xt))) s = 7;
+    else if (cd && xc && xc.slice(2) === cd.slice(2)) s = 6;
+    else { const tw = cfWordsOf(x.title), common = cw.filter(w => tw.includes(w)).length; if (cw.length && common) s = 4 * common / Math.max(cw.length, tw.length); }
+    if (s > score) { score = s; best = i; ties = 1; } else if (s === score && s > 0) ties++;
+  });
+  tt.ties = ties;
+  return score >= 2 ? best : -1;
+}
+/* take the heading lines, grid and course row of the chosen course, keep only its hours */
 function cfTtApply(tt, c, idx) {
-  let cr = tt.courses[idx];
-  if (!cr) {
-    const nm = cfNorm(c.name), cd = String(c.code || '').toUpperCase();
-    cr = tt.courses.find(x => nm && (cfNorm(x.title) === nm || cfNorm(x.title).includes(nm) || nm.includes(cfNorm(x.title))))
-      || tt.courses.find(x => cd && x.code && x.code.toUpperCase().slice(2) === cd.slice(2)) || (tt.courses.length === 1 ? tt.courses[0] : tt.courses[0]);
-  }
-  tt.course = cr ? { ...cr } : { abbr: '', code: c.code || '', title: c.name || '', L: '', T: '', P: '', C: '', TH: '', faculty: c.faculty || '', venue: '' };
-  tt.cells = {};
-  if (cr) Object.keys(tt.raw).forEach(k => { if (tt.raw[k].split(/[\s,\/&+()-]+/).includes(cr.abbr)) tt.cells[k] = cr.abbr; });
+  if (idx == null) idx = cfTtMatch(tt, c);
+  tt.matched = idx >= 0; if (idx < 0) idx = 0;
+  const cr = tt.courses[idx];
+  if (!cr) { tt.course = { abbr: '', code: c.code || '', title: c.name || '', L: '', T: '', P: '', C: '', TH: '', faculty: c.faculty || '', venue: '' }; tt.cells = {}; return tt; }
+  const pg = tt.pages[cr.pg];
+  tt.sel = idx; tt.deptLine = pg.deptLine; tt.ayLine = pg.ayLine; tt.classLine = pg.classLine; tt.cols = pg.cols; tt.days = pg.days;
+  const abbrs = tt.courses.filter(x => x.pg === cr.pg).map(x => x.abbr); tt.cells = {};
+  Object.keys(pg.raw).forEach(k => { if (cfCellAbbrs(pg.raw[k], abbrs).includes(cr.abbr)) tt.cells[k] = cr.abbr; });
+  const { pg: _p, ...course } = cr; tt.course = course;
   return tt;
 }
 document.addEventListener('change', async ev => {
@@ -594,10 +669,13 @@ document.addEventListener('change', async ev => {
   const f = t.files[0]; t.value = '';
   try {
     toast(`Reading the time table “${f.name}”…`);
-    const tt = cfParseTT(await cfPdfItems(f)); cfTtApply(tt, c);
-    const hits = Object.keys(tt.cells).length;
+    const tt = await cfParseTTFile(f); cfTtApply(tt, c);
+    const hits = Object.keys(tt.cells || {}).length;
     c.tt = tt; state.cfSel = 'timetable'; state.cfFile = 0; cfRefresh(); cfPrev(true);
-    toast(tt.courses.length ? `${tt.course.abbr || 'Subject'}: ${hits} hour${hits === 1 ? '' : 's'} found — check the time table` : 'Time table read, but no course table was found — fill the subject row below', hits ? undefined : 'err');
+    const n = tt.courses.length, pgs = tt.pages.length;
+    if (!n) toast('Time table read, but no course table was found — fill the subject row below', 'err');
+    else if (!tt.matched) toast(`“${c.name || c.code || 'This subject'}” was not found among the ${n} courses on ${pgs} page${pgs === 1 ? '' : 's'} — pick the subject from the list`, 'err');
+    else toast(`${tt.course.abbr}: ${hits} hour${hits === 1 ? '' : 's'} found (${n} courses read from ${pgs} page${pgs === 1 ? '' : 's'})${tt.ties > 1 ? ' — several courses match, check the list' : ''}`);
   } catch (err) { toast(err.message || 'Could not read the time table', 'err'); }
 });
 const CF_TT_BG = '#fff2c4';
@@ -622,7 +700,8 @@ function cfTtHTML(c) {
   const up = `<label class="btn sm primary" style="cursor:pointer">${icon('upload')} Upload Time Table (PDF) → SOP time table<input type="file" accept=".pdf,application/pdf" hidden data-change="cf-ttq"></label>`;
   if (!t) return `<div class="cf-books"><div class="muted small">Upload the department time table (PDF). Only this subject's hours are picked out and shown in the SOP time table format. The subject is matched by the Subject Name / Code above.</div><div class="btn-group">${up}<button class="btn sm" data-action="cf-tt-blank">${icon('plus')} Blank time table</button></div></div>`;
   const cr = t.course || {}, hours = t.cols.map((x, i) => [x, i]).filter(([x]) => x.t === 'h');
-  const sel = (t.courses || []).length > 1 ? `<div class="field"><label>Subject in this time table</label><select class="mom-input" data-change="cf-tt-course">${t.courses.map((x, i) => `<option value="${i}" ${x.abbr === cr.abbr ? 'selected' : ''}>${esc(x.abbr)} — ${esc(x.title)}</option>`).join('')}</select></div>` : '';
+  const tag = x => (t.pages && t.pages.length > 1 && t.pages[x.pg]) ? ' · ' + String(t.pages[x.pg].classLine || '').replace(/^Class\s*:\s*/i, '').split('/')[0].trim() : '';
+  const sel = (t.courses || []).length > 1 ? `<div class="field"><label>Subject in this time table (${t.courses.length} courses read)</label><select class="mom-input" data-change="cf-tt-course">${t.courses.map((x, i) => `<option value="${i}" ${i === t.sel ? 'selected' : ''}>${esc(x.abbr)} — ${esc(x.title)}${esc(tag(x))}</option>`).join('')}</select></div>` : '';
   const f = (k, l) => `<div class="field"><label>${l}</label><input class="mom-input" data-tt="${k}" value="${esc(t[k] || '')}"></div>`;
   const g = (k, l) => `<div class="field"><label>${l}</label><input class="mom-input" data-tt-c="${k}" value="${esc(cr[k] || '')}"></div>`;
   const grid = `<div class="cf-ttg"><table><thead><tr><th></th>${hours.map(([x]) => `<th>${esc(x.label.match(/^\S+/)[0])}</th>`).join('')}</tr></thead><tbody>${t.days.map(d => `<tr><th>${esc(d.slice(0, 3))}</th>${hours.map(([x, i]) => `<td><input data-tt-cell="${esc(d)}|${i}" value="${esc((t.cells || {})[d + '|' + i] || '')}"></td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
