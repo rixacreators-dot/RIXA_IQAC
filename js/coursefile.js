@@ -58,11 +58,50 @@ const CF_AS_CSS = `.as-page{font-family:"Times New Roman",serif;font-size:11pt;c
 .as-page table.sg{width:100%;margin-top:60px;font-weight:bold}`;
 function cfAssignHTML(c, a) {
   const q = cfQs(a);
-  return `<div class="as-page">${evLH()}<p><b>Course Code:</b> ${esc(c.code)}</p><p><b>Course Name:</b> ${esc(c.name)}</p><p><b>Name of the Course Handling Faculty:</b> ${esc(c.faculty)}</p>
+  return `<div class="as-page">${cfHead(c)}
   <h4>Assignment No: ${esc(a.no)}</h4>
   <table class="t"><thead><tr><th style="width:6%">S.No</th><th style="width:11%">Reg. No</th><th style="width:17%">Name of the Student</th><th>Topic of the Assignment</th><th style="width:11%">Submitted on</th><th style="width:9%">Marks Secured</th><th style="width:11%">Remarks</th></tr></thead>
   <tbody>${q.map((t, i) => `<tr><td class="n">${i + 1}</td><td></td><td></td><td>${esc(t)}</td><td></td><td></td><td></td></tr>`).join('')}</tbody></table>
   <table class="sg"><tr><td style="text-align:left">Staff In charge</td><td style="text-align:right">HoD</td></tr></table></div>`;
+}
+function cfHead(c) { return `${evLH()}<p><b>Course Code:</b> ${esc(c.code)}</p><p><b>Course Name:</b> ${esc(c.name)}</p><p><b>Name of the Course Handling Faculty:</b> ${esc(c.faculty)}</p>`; }
+const CF_SIGN = '<table class="sg"><tr><td style="text-align:left">Staff In charge</td><td style="text-align:right">HoD</td></tr></table>';
+function cfBookHTML(c) {
+  const bk = c.books.filter(b => b.title.trim()), fl = c.files.textbook || [];
+  return `<div class="as-page">${cfHead(c)}<h4>Text Book / Reference Books</h4>
+  <table class="t"><thead><tr><th style="width:6%">S.No</th><th>Title of the Book</th><th style="width:20%">Author(s)</th><th style="width:18%">Publisher</th><th style="width:10%">Edition</th><th style="width:8%">Year</th></tr></thead>
+  <tbody>${bk.map((b, i) => `<tr><td class="n">${i + 1}</td><td>${esc(b.title)}</td><td>${esc(b.author)}</td><td>${esc(b.publisher)}</td><td>${esc(b.edition)}</td><td>${esc(b.yr)}</td></tr>`).join('')}</tbody></table>
+  ${fl.length ? `<p style="margin-top:12px"><b>Uploaded:</b> ${fl.map(f => esc(f.name)).join(', ')}</p>` : ''}${CF_SIGN}</div>`;
+}
+function cfPages(c) {
+  const pages = [];
+  if (c.books.some(b => b.title.trim()) || (c.files.textbook || []).length) pages.push(cfBookHTML(c));
+  (c.assignments || []).forEach(a => { if (cfQs(a).length) pages.push(cfAssignHTML(c, a)); });
+  return pages;
+}
+function cfPreviewHTML(c) {
+  const p = cfPages(c);
+  return p.length ? p.map(x => `<div class="cf-pg">${x}</div>`).join('') : '<div class="empty" style="padding:30px 10px">' + icon('file') + '<h3>Nothing to preview yet</h3><p class="muted">Add the Text Book details or type the assignment questions — the SOP format shows here.</p></div>';
+}
+function cfMhtml(html, title) {
+  html = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40"><head><meta charset="utf-8"><title>${esc(title)}</title><style>@page{size:21cm 29.7cm;margin:1.5cm}${CF_AS_CSS}</style></head><body>${html}</body></html>`;
+  const parts = [];
+  html = html.replace(/src="data:([^;"]+);base64,([^"]+)"/g, (m, mime, b64) => { const loc = `file:///C:/cf/img${parts.length + 1}.${/png/.test(mime) ? 'png' : 'jpg'}`; parts.push({ mime, b64, loc }); return `src="${loc}"`; });
+  const wrap = x => x.replace(/.{76}/g, '$&\r\n'), B = '----=_NextPart_CF_' + Date.now();
+  const out = ['MIME-Version: 1.0', `Content-Type: multipart/related; boundary="${B}"; type="text/html"`, '', `--${B}`, 'Content-Type: text/html; charset="utf-8"', 'Content-Transfer-Encoding: base64', 'Content-Location: file:///C:/cf/a.htm', '', wrap(btoa(unescape(encodeURIComponent(html)))), ''];
+  parts.forEach(p => out.push(`--${B}`, `Content-Type: ${p.mime}`, 'Content-Transfer-Encoding: base64', `Content-Location: ${p.loc}`, '', wrap(p.b64), ''));
+  out.push(`--${B}--`, '');
+  return new Blob([out.join('\r\n')], { type: 'application/msword' });
+}
+function cfPrintHTML(html, title) {
+  const f = document.createElement('iframe');
+  f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
+  document.body.appendChild(f);
+  const d = f.contentDocument; d.open();
+  d.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>@page{size:A4;margin:12mm}body{margin:0}${CF_AS_CSS}.cf-pg{page-break-after:always}.cf-pg:last-child{page-break-after:auto}</style></head><body>${html}</body></html>`);
+  d.close();
+  const imgs = [...d.images].map(m => m.complete ? null : new Promise(r => { m.onload = m.onerror = r; })).filter(Boolean);
+  Promise.all(imgs).then(() => setTimeout(() => { f.contentWindow.focus(); f.contentWindow.print(); setTimeout(() => f.remove(), 3000); }, 250));
 }
 function cfAssignCheck(i) {
   const c = state.cf, a = c.assignments[i];
@@ -70,74 +109,30 @@ function cfAssignCheck(i) {
   if (!cfQs(a).length) { toast('Type the assignment questions first (one per line)', 'err'); return null; }
   return a;
 }
-function cfAssignPrint(i) {
-  const a = cfAssignCheck(i); if (!a) return;
-  const c = state.cf, f = document.createElement('iframe');
-  f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
-  document.body.appendChild(f);
-  const d = f.contentDocument; d.open();
-  d.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(cfFileName(c))}_Assignment_${esc(a.no)}</title><style>@page{size:A4;margin:12mm}body{margin:0}${CF_AS_CSS}</style></head><body>${cfAssignHTML(c, a)}</body></html>`);
-  d.close();
-  const imgs = [...d.images].map(m => m.complete ? null : new Promise(r => { m.onload = m.onerror = r; })).filter(Boolean);
-  Promise.all(imgs).then(() => setTimeout(() => { f.contentWindow.focus(); f.contentWindow.print(); setTimeout(() => f.remove(), 3000); }, 250));
-}
-function cfAssignWord(i) {
-  const a = cfAssignCheck(i); if (!a) return;
-  const c = state.cf;
-  let html = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40"><head><meta charset="utf-8"><title>Assignment ${esc(a.no)}</title><style>@page{size:21cm 29.7cm;margin:1.5cm}${CF_AS_CSS}</style></head><body>${cfAssignHTML(c, a)}</body></html>`;
-  const parts = [];
-  html = html.replace(/src="data:([^;"]+);base64,([^"]+)"/g, (m, mime, b64) => { const loc = `file:///C:/cf/img${parts.length + 1}.${/png/.test(mime) ? 'png' : 'jpg'}`; parts.push({ mime, b64, loc }); return `src="${loc}"`; });
-  const wrap = x => x.replace(/.{76}/g, '$&\r\n'), B = '----=_NextPart_CF_' + Date.now();
-  const out = ['MIME-Version: 1.0', `Content-Type: multipart/related; boundary="${B}"; type="text/html"`, '', `--${B}`, 'Content-Type: text/html; charset="utf-8"', 'Content-Transfer-Encoding: base64', 'Content-Location: file:///C:/cf/a.htm', '', wrap(btoa(unescape(encodeURIComponent(html)))), ''];
-  parts.forEach(p => out.push(`--${B}`, `Content-Type: ${p.mime}`, 'Content-Transfer-Encoding: base64', `Content-Location: ${p.loc}`, '', wrap(p.b64), ''));
-  out.push(`--${B}--`, '');
-  downloadBlob(new Blob([out.join('\r\n')], { type: 'application/msword' }), `${cfFileName(c)}_Assignment_${slug(a.no)}.doc`); toast('Word document downloaded');
-}
+function cfAssignPrint(i) { const a = cfAssignCheck(i); if (a) cfPrintHTML(cfAssignHTML(state.cf, a), cfFileName(state.cf) + '_Assignment_' + a.no); }
+function cfAssignWord(i) { const a = cfAssignCheck(i); if (!a) return; downloadBlob(cfMhtml(cfAssignHTML(state.cf, a), 'Assignment ' + a.no), `${cfFileName(state.cf)}_Assignment_${slug(a.no)}.doc`); toast('Word document downloaded'); }
 function cfDone(c) { return CF_SECTIONS.filter(x => cfCount(c, x.id)).length; }
 function cfTotalSize(c) { let n = 0; CF_SECTIONS.forEach(x => (c.files[x.id] || []).forEach(f => { n += (f.data || '').length; })); return n; }
 function cfFileName(c) { return `Course_File_${slug(c.code || c.name)}`; }
 function cfIcon(f) { return /^image\//.test(f.type) ? 'file' : /pdf/.test(f.type) ? 'file' : 'archive'; }
 
-/* ---------- index sheet (print / Word) ---------- */
-function cfDocHTML(c) {
-  const rows = CF_SECTIONS.map((x, i) => {
-    const fl = c.files[x.id] || [], bk = x.id === 'textbook' ? c.books.filter(b => b.title.trim()) : [];
-    const asg = x.id === 'assignment' ? (c.assignments || []).filter(a => cfQs(a).length).map(a => `Assignment No. ${esc(a.no)} — ${cfQs(a).length} questions`) : [];
-    const lines = [...asg, ...bk.map(b => `${esc(b.title)}${b.author ? ' — ' + esc(b.author) : ''}${b.publisher ? ', ' + esc(b.publisher) : ''}${b.edition ? ', ' + esc(b.edition) + ' ed.' : ''}${b.yr ? ', ' + esc(b.yr) : ''}`), ...fl.map(f => esc(f.name))];
-    return `<tr><td style="text-align:center">${i + 1}</td><td><b>${x.name}</b></td><td>${lines.length ? lines.map(l => `<div>${l}</div>`).join('') : '—'}</td><td style="text-align:center">${lines.length ? 'Available' : 'Pending'}</td></tr>`;
-  }).join('');
-  return `<div class="ev-page">${evLH()}
-    <h3 class="u">COURSE FILE — INDEX</h3>
-    <table class="kv">${[['Department', c.department], ['School', c.school], ['Subject Code', c.code], ['Subject Name', c.name], ['Faculty', c.faculty], ['Class / Semester', [c.className, c.semester && 'Semester ' + c.semester].filter(Boolean).join(' · ')], ['Academic Year', c.year], ['Credits', c.credits]]
-      .filter(r => r[1]).map(([k, v]) => `<tr><td class="k"><b>${k}</b></td><td class="c">:</td><td>${esc(v)}</td></tr>`).join('')}</table>
-    <p class="b" style="margin-top:14px">Contents of the Course File</p>
-    <table class="grid"><thead><tr><th style="width:7%">S.No</th><th style="width:22%">Item</th><th>Documents</th><th style="width:14%">Status</th></tr></thead><tbody>${rows}</tbody></table>
-    ${c.notes ? `<p class="b">Remarks</p><p class="j" style="text-indent:0">${esc(c.notes)}</p>` : ''}
-    ${evSig(['Faculty', 'Head of the Department', 'Dean', 'Director-IQAC'])}</div>`;
+function cfNeed(c) {
+  if (!c.code.trim() || !c.name.trim() || !c.faculty.trim()) { toast('Fill the Subject Code, Subject Name and Faculty first', 'err'); return false; }
+  if (!cfPages(c).length) { toast('Add the Text Book details or assignment questions first', 'err'); return false; }
+  return true;
 }
-function cfPrint(c) {
-  const f = document.createElement('iframe');
-  f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
-  document.body.appendChild(f);
-  const d = f.contentDocument; d.open();
-  d.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(cfFileName(c))}</title><style>@page{size:A4;margin:10mm}body{margin:0}${EV_DOC_CSS}.ev-page{min-height:275mm}</style></head><body>${cfDocHTML(c)}</body></html>`);
-  d.close();
-  const imgs = [...d.images].map(i => i.complete ? null : new Promise(r => { i.onload = i.onerror = r; })).filter(Boolean);
-  Promise.all(imgs).then(() => setTimeout(() => { f.contentWindow.focus(); f.contentWindow.print(); setTimeout(() => f.remove(), 3000); }, 250));
-}
-function cfWord(c) {
-  const html = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40"><head><meta charset="utf-8"><title>${esc(c.name)}</title><style>@page{size:21cm 29.7cm;margin:1.5cm}${EV_DOC_CSS}</style></head><body>${cfDocHTML(c).replace(/src="data:[^"]+"/g, '')}</body></html>`;
-  downloadBlob('﻿' + html, cfFileName(c) + '.doc', 'application/msword'); toast('Word document downloaded');
-}
+function cfPrint(c) { if (cfNeed(c)) cfPrintHTML(cfPages(c).map(x => `<div class="cf-pg">${x}</div>`).join(''), cfFileName(c)); }
+function cfWord(c) { if (!cfNeed(c)) return; downloadBlob(cfMhtml(cfPages(c).map(x => `<div style="page-break-after:always">${x}</div>`).join(''), c.name), cfFileName(c) + '.doc'); toast('Word document downloaded'); }
 
 /* ---------- editor ---------- */
 function pageCourseFile() {
   if (!state.cf) state.cf = cfBlank();
   const c = state.cf, back = (state.cfCtx && state.cfCtx.back) || '#/iqac/reports';
-  return `<style>${EV_DOC_CSS}</style>
+  return `<style>${EV_DOC_CSS}${CF_AS_CSS}</style>
   ${pageHead('Course File', `<b>${esc(c.department)}</b> · ${esc(c.school)} · <a href="${back}">← Back to course files</a>`,
-    `<button class="btn" data-action="cf-new">${icon('plus')} New Subject</button><button class="btn" data-action="cf-word">${icon('download')} Index (Word)</button><button class="btn" data-action="cf-print">${icon('printer')} Index (Print / PDF)</button><button class="btn primary" data-action="cf-save">${icon('check')} Save Course File</button>`)}
-  <div id="cfForm">${cfFormHTML()}</div>`;
+    `<button class="btn" data-action="cf-new">${icon('plus')} New Subject</button><button class="btn" data-action="cf-word">${icon('download')} Word</button><button class="btn" data-action="cf-print">${icon('printer')} Print / PDF</button><button class="btn primary" data-action="cf-save">${icon('check')} Save Course File</button>`)}
+  <div class="mom-layout"><div id="cfForm">${cfFormHTML()}</div>
+    <div class="card mom-preview-card"><div class="card-head"><h3>Preview</h3><span class="muted small">SOP format · updates as you type</span></div><div id="cfPreview" class="cf-prev">${cfPreviewHTML(state.cf)}</div></div></div>`;
 }
 function cfField(k, label, ph = '', type = 'text') { return `<div class="field"><label>${label}</label><input class="mom-input" data-cf="${k}" type="${type}" value="${esc(state.cf[k] ?? '')}" placeholder="${esc(ph)}"></div>`; }
 function cfFormHTML() {
@@ -164,14 +159,16 @@ function cfSecHTML(x) {
   const c = state.cf, fl = c.files[x.id] || [], n = cfCount(c, x.id);
   const books = x.id === 'textbook' ? `<div class="cf-books">${c.books.map((b, i) => `<div class="cf-book"><input class="mom-input" data-cf-book="${i}" data-k="title" value="${esc(b.title)}" placeholder="Book title"><input class="mom-input" data-cf-book="${i}" data-k="author" value="${esc(b.author)}" placeholder="Author(s)"><input class="mom-input" data-cf-book="${i}" data-k="publisher" value="${esc(b.publisher)}" placeholder="Publisher"><input class="mom-input" data-cf-book="${i}" data-k="edition" value="${esc(b.edition)}" placeholder="Edition"><input class="mom-input" data-cf-book="${i}" data-k="yr" value="${esc(b.yr)}" placeholder="Year"><button class="act del" data-action="cf-book-del" data-i="${i}" title="Remove book">${icon('trash')}</button></div>`).join('')}
     <button class="btn sm" data-action="cf-book-add">${icon('plus')} Add another book</button></div>` : '';
-  const asg = x.id === 'assignment' ? `<div class="cf-books"><div class="muted small">Type only the questions — the sheet is made in the department's Assignment format with the subject details above.</div>${(c.assignments || []).map((a, i) => `<div class="cf-asg"><div class="cf-asg-h"><label class="small"><b>Assignment No</b> <input class="mom-input" style="width:70px;display:inline-block" data-cf-as="${i}" data-k="no" value="${esc(a.no)}"></label><span class="muted small">${cfQs(a).length} questions</span><span style="flex:1"></span><button class="btn sm" data-action="cf-as-word" data-i="${i}">${icon('download')} Word</button><button class="btn sm" data-action="cf-as-print" data-i="${i}">${icon('printer')} Print / PDF</button><button class="act del" data-action="cf-as-del" data-i="${i}" title="Remove">${icon('trash')}</button></div><textarea class="mom-input" rows="6" data-cf-as="${i}" data-k="topics" placeholder="One question / topic per line&#10;Define research methodology and its features&#10;Utilities of research">${esc(a.topics)}</textarea></div>`).join('')}<button class="btn sm primary" data-action="cf-as-add">${icon('plus')} Add Assignment Sheet</button></div>` : '';
+  const asg = x.id === 'assignment' ? `<div class="cf-books"><div class="muted small">Type only the questions — the sheet is made in the department's Assignment format with the subject details above.</div>${(c.assignments || []).map((a, i) => `<div class="cf-asg"><div class="cf-asg-h"><label class="small"><b>Assignment No</b> <input class="mom-input" style="width:70px;display:inline-block" data-cf-as="${i}" data-k="no" value="${esc(a.no)}"></label><span class="muted small cf-qn" data-qn="${i}">${cfQs(a).length} questions</span><span style="flex:1"></span><button class="btn sm" data-action="cf-as-word" data-i="${i}">${icon('download')} Word</button><button class="btn sm" data-action="cf-as-print" data-i="${i}">${icon('printer')} Print / PDF</button><button class="act del" data-action="cf-as-del" data-i="${i}" title="Remove">${icon('trash')}</button></div><textarea class="mom-input" rows="6" data-cf-as="${i}" data-k="topics" placeholder="One question / topic per line&#10;Define research methodology and its features&#10;Utilities of research">${esc(a.topics)}</textarea></div>`).join('')}<button class="btn sm primary" data-action="cf-as-add">${icon('plus')} Add Assignment Sheet</button></div>` : '';
   return `<div class="cf-sec ${n ? 'ok' : ''}" data-sec="${x.id}"><div class="cf-sec-h"><div><b>${x.name}</b><div class="muted small">${x.hint}</div></div>
       <span class="badge ${n ? 'b-green' : 'b-amber'}">${n ? n + (n === 1 ? ' item' : ' items') : 'Pending'}</span></div>
     ${books}${asg}
     ${fl.length ? `<div class="cf-files">${fl.map((f, i) => `<div class="cf-file">${icon(cfIcon(f))}<span class="cf-fn" title="${esc(f.name)}">${esc(f.name)}</span><span class="muted small">${fmtSize(f.size)}</span><button class="act" data-action="cf-dl" data-sec="${x.id}" data-i="${i}" title="Download">${icon('download')}</button><button class="act del" data-action="cf-file-del" data-sec="${x.id}" data-i="${i}" title="Remove">${icon('trash')}</button></div>`).join('')}</div>` : ''}
     <label class="btn sm" style="cursor:pointer">${icon('upload')} Upload ${x.id === 'textbook' ? 'Text Book' : x.name}<input type="file" multiple hidden data-change="cf-up" data-sec="${x.id}"></label></div>`;
 }
-function cfRefresh() { if ($('#cfForm')) { const y = $('#main') ? $('#main').scrollTop : 0; $('#cfForm').innerHTML = cfFormHTML(); if ($('#main')) $('#main').scrollTop = y; } }
+function cfPrev() { if ($('#cfPreview')) $('#cfPreview').innerHTML = cfPreviewHTML(state.cf); $$('.cf-qn').forEach(s => { const a = state.cf.assignments[+s.dataset.qn]; if (a) s.textContent = cfQs(a).length + ' questions'; }); }
+let cfTimer;
+function cfRefresh() { cfPrev(); if ($('#cfForm')) { const y = $('#main') ? $('#main').scrollTop : 0; $('#cfForm').innerHTML = cfFormHTML(); if ($('#main')) $('#main').scrollTop = y; } }
 
 document.addEventListener('input', ev => {
   const t = ev.target, c = state.cf;
@@ -179,6 +176,8 @@ document.addEventListener('input', ev => {
   if (t.dataset.cf) c[t.dataset.cf] = t.value;
   else if (t.dataset.cfAs !== undefined) c.assignments[+t.dataset.cfAs][t.dataset.k] = t.value;
   else if (t.dataset.cfBook !== undefined) c.books[+t.dataset.cfBook][t.dataset.k] = t.value;
+  else return;
+  clearTimeout(cfTimer); cfTimer = setTimeout(cfPrev, 250);
 });
 document.addEventListener('change', async ev => {
   const t = ev.target, c = state.cf;
@@ -240,7 +239,7 @@ function cfListHTML(school, dept, head, can) {
     ${list.map(x => { const n = CF_SECTIONS.filter(s => ((x.files || {})[s.id] || []).length || (s.id === 'textbook' && (x.books || []).some(b => b.title && b.title.trim())) || (s.id === 'assignment' && (x.assignments || []).some(a => cfQs(a).length))).length;
       return `<tr><td><div class="title-cell" data-action="cf-open" data-id="${x.id}" style="cursor:pointer">${icon('file')} ${esc(x.name)}</div></td><td>${esc(x.code || '—')}</td><td class="small">${esc(x.faculty || '—')}</td><td class="small">${esc(x.className || '—')} · ${esc(x.semester)}</td>
       <td><span class="badge ${n === tot ? 'b-green' : n ? 'b-blue' : 'b-amber'}">${n} / ${tot} items</span></td>
-      <td><div class="actions"><button class="act" title="Open / upload" data-action="cf-open" data-id="${x.id}">${icon('edit')}</button><button class="act" title="Index (Word)" data-action="cf-word-saved" data-id="${x.id}">${icon('download')}</button><button class="act" title="Index (Print / PDF)" data-action="cf-print-saved" data-id="${x.id}">${icon('printer')}</button>${can ? `<button class="act del" title="Delete" data-action="cf-del" data-id="${x.id}">${icon('trash')}</button>` : ''}</div></td></tr>`; }).join('')}
+      <td><div class="actions"><button class="act" title="Open / upload" data-action="cf-open" data-id="${x.id}">${icon('edit')}</button><button class="act" title="Word" data-action="cf-word-saved" data-id="${x.id}">${icon('download')}</button><button class="act" title="Print / PDF" data-action="cf-print-saved" data-id="${x.id}">${icon('printer')}</button>${can ? `<button class="act del" title="Delete" data-action="cf-del" data-id="${x.id}">${icon('trash')}</button>` : ''}</div></td></tr>`; }).join('')}
   </tbody></table></div>` : `<div class="empty">${icon('file')}<h3>No course files yet for ${esc(dept.name)}</h3><p class="muted">Add a subject, then add its Text Book and Assignment sheets.</p>${btn}</div>`}</div>`;
 }
 

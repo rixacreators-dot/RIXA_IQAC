@@ -537,3 +537,13 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 14px; }
 @media (max-width: 900px) { .cf-grid { grid-template-columns: 1fr; } .cf-book { grid-template-columns: 1fr 1fr; } }
 .cf-asg { width: 100%; border: 1px dashed var(--border); border-radius: 10px; padding: 10px; background: #fff; display: flex; flex-direction: column; gap: 8px; }
 .cf-asg-h { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cf-prev .cf-pg { margin: 0 auto 16px; max-width: 720px; min-height: 420px; background: #fff; box-shadow: 0 2px 12px rgba(10, 30, 70, .14); padding: 14px 18px; }
+.cf-prev .cf-pg:last-child { margin-bottom: 0; }
+.cf-prev .as-page { font-size: 12px; }
+#cfForm .cf-grid { grid-template-columns: 1fr; }
+#cfForm .cf-book { grid-template-columns: 1fr 1fr 1fr 32px; }
+#cfForm .cf-book input:first-child { grid-column: 1 / -1; }
+#cfForm .cf-book .act { grid-column: 4; grid-row: 2; }
+#cfForm .cf-book { grid-template-columns: 1.3fr 1.1fr .9fr .7fr; }
+#cfForm .cf-book input:first-child { grid-column: 1 / 4; }
+#cfForm .cf-book .act { grid-column: 4; grid-row: 1; justify-self: end; }
