@@ -83,34 +83,39 @@ function cfPages(c) {
 const cfSel = () => state.cfSel || 'textbook';
 const cfEmpty = (t, p) => '<div class="empty" style="padding:30px 10px">' + icon('file') + '<h3>' + t + '</h3><p class="muted">' + p + '</p></div>';
 function cfPvTabs() { return `<div class="cf-tabs">${CF_SECTIONS.map(x => `<button class="cf-tab ${cfSel() === x.id ? 'on' : ''}" data-action="cf-sel" data-sec="${x.id}">${x.name}</button>`).join('')}</div>`; }
-function cfBookFile(c) { const fl = c.files.textbook || []; return fl[Math.min(state.cfFile || 0, fl.length - 1)] || null; }
-function cfBookTop(c) {
-  const bk = c.books.filter(b => b.title.trim()), fl = c.files.textbook || [], cur = cfBookFile(c);
+function cfSecFile(c) { const fl = c.files[cfSel()] || []; return fl[Math.min(state.cfFile || 0, fl.length - 1)] || null; }
+function cfPvTop(c) {
+  const sec = cfSel(), bk = sec === 'textbook' ? c.books.filter(b => b.title.trim()) : [], fl = c.files[sec] || [], cur = cfSecFile(c);
   return (bk.length ? `<div class="cf-bk">${bk.map(b => `<div><b>${esc(b.title)}</b>${b.author ? ' — ' + esc(b.author) : ''}<span class="muted small">${[b.publisher, b.edition && b.edition + ' ed.', b.yr].filter(Boolean).map(esc).join(' · ')}</span></div>`).join('')}</div>` : '')
     + (fl.length > 1 ? `<div class="cf-chips">${fl.map((f, i) => `<button class="cf-chip ${f === cur ? 'on' : ''}" data-action="cf-pvfile" data-i="${i}">${esc(f.name)}</button>`).join('')}</div>` : '');
 }
+function cfSheets(c) {
+  return (c.assignments || []).filter(a => cfQs(a).length).map(a => `<div class="cf-pg">${cfAssignHTML(c, a)}</div>`).join('');
+}
 function cfPvBody(c) {
-  if (cfSel() === 'assignment') {
-    const p = (c.assignments || []).filter(a => cfQs(a).length).map(a => `<div class="cf-pg">${cfAssignHTML(c, a)}</div>`);
-    return p.join('') || cfEmpty('No assignment yet', 'Click “Add Assignment Sheet” and type the questions — the sheet shows here in the SOP format.');
+  const sec = cfSel(), hasFile = (c.files[sec] || []).length;
+  if (sec === 'assignment') {
+    const sheets = cfSheets(c);
+    if (!sheets && !hasFile) return cfEmpty('No assignment yet', 'Click “Add Assignment Sheet” and type the questions — the sheet shows here in the SOP format. Uploaded assignment files show here too.');
+    return `<div id="cfPvSheets">${sheets}</div><div id="cfPvTop">${cfPvTop(c)}</div>${hasFile ? '<div id="cfViewer" class="cf-viewer"></div>' : ''}`;
   }
-  if (!c.books.some(b => b.title.trim()) && !(c.files.textbook || []).length) return cfEmpty('No Text Book yet', 'Type the book details or upload the Text Book — it shows here.');
-  return `<div id="cfPvTop">${cfBookTop(c)}</div><div id="cfViewer" class="cf-viewer"></div>`;
+  if (!c.books.some(b => b.title.trim()) && !hasFile) return cfEmpty('No Text Book yet', 'Type the book details or upload the Text Book — it shows here.');
+  return `<div id="cfPvTop">${cfPvTop(c)}</div>${hasFile ? '<div id="cfViewer" class="cf-viewer"></div>' : '<p class="muted small">No file uploaded yet — only the book details are saved.</p>'}`;
 }
 function cfPreviewHTML(c) { return cfPvTabs() + `<div id="cfPvBody">${cfPvBody(c)}</div>`; }
 let cfUrl = null;
 async function cfLoadViewer() {
-  const v = $('#cfViewer'); if (!v) return;
-  const c = state.cf, f = cfBookFile(c), key = f ? f.id : 'none';
+  const v = $('#cfViewer'); if (!v) { state.cfShown = null; return; }
+  const c = state.cf, f = cfSecFile(c), key = cfSel() + ':' + (f ? f.id : 'none');
   state.cfShown = key;
   if (cfUrl) { URL.revokeObjectURL(cfUrl); cfUrl = null; }
-  if (!f) { v.innerHTML = '<p class="muted small" style="padding:14px">No file uploaded yet — only the book details are saved.</p>'; return; }
+  if (!f) { v.style.display = 'none'; return; }
   v.innerHTML = '<p class="muted small" style="padding:14px">Loading preview…</p>';
   let url = '';
   try {
     if (f.path) url = (await cfFilesApi({ op: 'get', path: f.path })).url;
     else if (f.data) { cfUrl = URL.createObjectURL(await (await fetch(f.data)).blob()); url = cfUrl; }
-  } catch (err) { if (state.cfShown === key) v.innerHTML = `<p class="muted small" style="padding:14px">Could not load the preview: ${esc(err.message)}</p>`; return; }
+  } catch (err) { if (state.cfShown === key && $('#cfViewer')) $('#cfViewer').innerHTML = `<p class="muted small" style="padding:14px">Could not load the preview: ${esc(err.message)}</p>`; return; }
   if (state.cfShown !== key || !$('#cfViewer')) return;
   if (/^image\//.test(f.type)) v.innerHTML = `<img src="${url}" alt="" style="max-width:100%;display:block;margin:0 auto">`;
   else if (/pdf/.test(f.type) || /\.pdf$/i.test(f.name)) v.innerHTML = `<iframe src="${url}" title="${esc(f.name)}"></iframe>`;
@@ -160,7 +165,7 @@ function cfWord(c) { if (!cfNeed(c)) return; downloadBlob(cfMhtml(cfPages(c).map
 /* ---------- editor ---------- */
 function pageCourseFile() {
   if (!state.cf) state.cf = cfBlank();
-  setTimeout(() => { if (cfSel() === 'textbook') cfLoadViewer(); }, 0);
+  setTimeout(cfLoadViewer, 0);
   const c = state.cf, back = (state.cfCtx && state.cfCtx.back) || '#/iqac/reports';
   return `<style>${EV_DOC_CSS}${CF_AS_CSS}</style>
   ${pageHead('Course File', `<b>${esc(c.department)}</b> · ${esc(c.school)} · <a href="${back}">← Back to course files</a>`,
@@ -202,9 +207,12 @@ function cfSecHTML(x) {
 }
 function cfPrev(full) {
   const el = $('#cfPreview'); if (!el) return;
-  const c = state.cf, f = cfBookFile(c);
-  if (!full && cfSel() === 'textbook' && $('#cfViewer') && state.cfShown === (f ? f.id : 'none')) { const t = $('#cfPvTop'); if (t) t.innerHTML = cfBookTop(c); }
-  else { el.innerHTML = cfPreviewHTML(c); if (cfSel() === 'textbook') cfLoadViewer(); else state.cfShown = null; }
+  const c = state.cf, f = cfSecFile(c), key = cfSel() + ':' + (f ? f.id : 'none'), on = el.querySelector('.cf-tab.on');
+  const same = !full && on && on.dataset.sec === cfSel() && $('#cfPvBody') && !$('#cfPvBody .empty') && (!f || state.cfShown === key) && (!!f === !!$('#cfViewer'));
+  if (same) {
+    const t = $('#cfPvTop'); if (t) t.innerHTML = cfPvTop(c);
+    const s = $('#cfPvSheets'); if (s) s.innerHTML = cfSheets(c);
+  } else { el.innerHTML = cfPreviewHTML(c); cfLoadViewer(); }
   $$('.cf-sec').forEach(s => s.classList.toggle('sel', s.dataset.sec === cfSel()));
   $$('.cf-qn').forEach(s => { const a = c.assignments[+s.dataset.qn]; if (a) s.textContent = cfQs(a).length + ' questions'; });
 }
