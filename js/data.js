@@ -233,7 +233,7 @@ function buildSeed() {
 const DEFAULT_REPORT_TYPES = [
   { id: 'mom', name: 'MoM Report', desc: 'Minutes of department meetings in the IQAC format', icon: 'message', assignee: 'u1' },
   { id: 'event', name: 'Event Report', desc: 'Event report, circular, poster, photos, feedback summary and attendance', icon: 'calendar', assignee: 'u1' },
-  { id: 'coursefile', name: 'Course File', desc: 'Subject-wise course file: Text Book and Assignment sheets', icon: 'file', assignee: 'u1' },
+  { id: 'coursefile', name: 'Course File', desc: 'Subject-wise course file: Text Book, Assignment and Seminar sheets', icon: 'file', assignee: 'u1' },
   { id: 'naacfiles', name: 'NAAC File Allotment', desc: 'NAAC files, file numbers and the faculty in charge of each', icon: 'archive', assignee: 'u1' },
 ];
 /* The university's schools (in website order); icon + tint for the Select School cards */
