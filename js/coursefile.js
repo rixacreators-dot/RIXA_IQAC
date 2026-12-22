@@ -220,8 +220,8 @@ function cfPages(c) {
 }
 /* Preview shows the section that is selected: Text Book → the uploaded book itself; Assignment → the sheets in the SOP format */
 const cfSel = () => state.cfSel || CF_SECTIONS[0].id;
-const cfEmpty = (t, p) => '<div class="empty" style="padding:30px 10px">' + icon('file') + '<h3>' + t + '</h3><p class="muted">' + p + '</p></div>';
-function cfPvTabs() { return `<div class="cf-tabs">${CF_SECTIONS.map(x => `<button class="cf-tab ${cfSel() === x.id ? 'on' : ''}" data-action="cf-sel" data-sec="${x.id}">${x.name}</button>`).join('')}</div>`; }
+const cfEmpty = (t, p) => '<div class="empty" style="padding:30px 10px">' + icon('file') + '<h3>' + t + '</h3><p class="muted">' + p + '</p>' + (/^Loading/.test(t) ? '<div class="cf-shim"></div>' : '') + '</div>';
+function cfPvTabs() { const c = state.cf; return `<div class="cf-rail-w"><div class="cf-rail" id="cfRail">${CF_SECTIONS.map(x => `<button class="cf-tab ${cfSel() === x.id ? 'on' : ''}" data-action="cf-sel" data-sec="${x.id}"><span class="cf-ti">${icon(x.icon || 'file')}</span><span>${x.name}</span><i class="cf-dot ${cfCount(c, x.id) > 0 ? 'ok' : ''}"></i></button>`).join('')}</div></div>`; }
 function cfSecFile(c) { const fl = c.files[cfSel()] || []; return fl[Math.min(state.cfFile || 0, fl.length - 1)] || null; }
 function cfPvTop(c) {
   const sec = cfSel(), bk = sec === 'textbook' ? c.books.filter(b => b.title.trim()) : [], fl = c.files[sec] || [], cur = cfSecFile(c);
@@ -257,7 +257,7 @@ function cfPvBody(c) {
   if (!c.books.some(b => b.title.trim()) && !hasFile) return cfEmpty('No Text Book yet', 'Type the book details or upload the Text Book — it shows here.');
   return `<div id="cfPvTop">${cfPvTop(c)}</div>${hasFile ? '<div id="cfViewer" class="cf-viewer"></div>' : '<p class="muted small">No file uploaded yet — only the book details are saved.</p>'}`;
 }
-function cfPreviewHTML(c) { return cfPvTabs() + `<div id="cfPvBody">${cfPvBody(c)}</div>`; }
+function cfPreviewHTML(c) { return cfPvTabs() + cfPvBar() + `<div class="cf-view${state.cfThumbs !== false ? ' th' : ''}${state.cfView === 'flip' ? ' flip' : ''}"><div id="cfThumbs" class="cf-thumbs"></div><div id="cfPvBody" class="cf-pvbody">${cfPvBody(c)}</div></div>`; }
 let cfUrl = null;
 async function cfLoadViewer() {
   const v = $('#cfViewer'); if (!v) { state.cfShown = null; return; }
@@ -356,13 +356,13 @@ async function cfWord(c) { if (!cfNeed(c)) return; try { await cfCpEnsure(c); do
 /* ---------- editor ---------- */
 function pageCourseFile() {
   if (!state.cf) state.cf = cfBlank();
-  setTimeout(() => { cfFitPages(); cfLoadViewer(); }, 0);
+  setTimeout(() => { cfFitPages(); cfLoadViewer(); cfPvEnhance(); setTimeout(() => { const e = $('#cfPreview'); if (e) e.classList.remove('cf-anim'); }, 1500); }, 0);
   const c = state.cf, back = (state.cfCtx && state.cfCtx.back) || '#/iqac/reports';
   return `<style>${EV_DOC_CSS}${CF_CSS}</style>
   ${pageHead('Course File', `<b>${esc(c.department)}</b> · ${esc(c.school)} · <a href="${back}">← Back to course files</a>`,
     `<button class="btn" data-action="cf-new">${icon('plus')} New Subject</button><button class="btn" data-action="cf-word" title="All the files and sheets together, in the SOP format">${icon('download')} Word (all)</button><button class="btn" data-action="cf-print" title="All the files and sheets together, in the SOP format">${icon('printer')} Print / PDF (all)</button><button class="btn primary" data-action="cf-save">${icon('check')} Save Course File</button>`)}
   <div class="mom-layout"><div id="cfForm">${cfFormHTML()}</div>
-    <div class="card mom-preview-card"><div class="card-head"><h3>Preview</h3><span class="muted small">click an item to preview it in the SOP format · click a page to enlarge it</span></div><div id="cfPreview" class="cf-prev">${cfPreviewHTML(state.cf)}</div></div></div>`;
+    <div class="card mom-preview-card"><div class="cf-pvh"><div><h3>Preview</h3><div class="muted small" id="cfPvSub">${esc(c.name || 'New subject')}</div></div><div class="cf-ringw" title="Items ready"><svg viewBox="0 0 36 36"><circle class="bg" cx="18" cy="18" r="15"/><circle id="cfRingC" class="fg" cx="18" cy="18" r="15" stroke-dasharray="94.25" stroke-dashoffset="94.25"/></svg><b id="cfRingT">0/${CF_SECTIONS.length}</b></div></div><div id="cfPreview" class="cf-prev cf-anim">${cfPreviewHTML(state.cf)}</div></div></div>`;
 }
 function cfField(k, label, ph = '', type = 'text') { return `<div class="field"><label>${label}</label><input class="mom-input" data-cf="${k}" type="${type}" value="${esc(state.cf[k] ?? '')}" placeholder="${esc(ph)}"></div>`; }
 function cfFormHTML() {
@@ -406,12 +406,13 @@ function cfPrev(full) {
   if (same) {
     const t = $('#cfPvTop'); if (t) t.innerHTML = cfPvTop(c);
     const s = $('#cfPvSheets'); if (s) s.innerHTML = cfSheets(c);
-  } else { el.innerHTML = cfPreviewHTML(c); cfLoadViewer(); }
-  cfFitPages();
+  } else { el.innerHTML = cfPreviewHTML(c); el.classList.add('cf-anim'); clearTimeout(el._an); el._an = setTimeout(() => el.classList.remove('cf-anim'), 1500); cfLoadViewer(); }
+  cfFitPages(); cfPvEnhance();
+  { const on = $('#cfRail .cf-tab.on'); if (on && !same) on.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' }); }
   $$('.cf-sec').forEach(s => s.classList.toggle('sel', s.dataset.sec === cfSel()));
   $$('.cf-qn').forEach(s => { const a = c.assignments[+s.dataset.qn]; if (a) s.textContent = cfQs(a).length + ' questions'; });
 }
-function cfFitPages() { const b = $('#cfPvBody'); if (!b) return; const w = b.clientWidth - 2; $$('#cfPvBody .pgbox').forEach(p => { p.style.zoom = Math.min(1, w / (p.classList.contains('WordSection2') ? 1123 : 794)); }); }
+function cfFitPages() { const b = $('#cfPvBody'); if (!b) return; const w = b.clientWidth - 32, k = state.cfZoom || 1; $$('#cfPvBody .pgbox').forEach(p => { p.style.zoom = Math.min(1, w / (p.classList.contains('WordSection2') ? 1123 : 794)) * k; }); }
 window.addEventListener('resize', () => cfFitPages());
 function cfPrevAfter() { /* form was re-drawn: re-mark the selected card */ setTimeout(() => $$('.cf-sec').forEach(s => s.classList.toggle('sel', s.dataset.sec === cfSel())), 0); }
 let cfTimer;
@@ -1279,6 +1280,69 @@ document.addEventListener('change', async ev => {
   state.cfSel = sec; state.cfFile = 0; cfRefresh(); cfPrev(true);
 });
 
+/* ---------- Preview studio: page navigator, zoom, flip / scroll view, thumbnails, progress ring ---------- */
+let cfThT = null, cfScT = 0;
+function cfPvBar() {
+  const th = state.cfThumbs !== false, fl = state.cfView === 'flip';
+  return `<div class="cf-bar" id="cfBar">
+    <div class="cf-bg"><button data-action="cf-pg" data-d="-1" title="Previous page (←)">${icon('chevronLeft')}</button><span id="cfPgNo">— / —</span><button data-action="cf-pg" data-d="1" title="Next page (→)">${icon('chevronRight')}</button></div>
+    <div class="cf-bg"><button data-action="cf-zoom" data-d="-" title="Zoom out (−)">−</button><span id="cfZoomNo">100%</span><button data-action="cf-zoom" data-d="+" title="Zoom in (+)">+</button><button data-action="cf-zoom" data-d="fit" title="Fit to width">Fit</button></div>
+    <div class="cf-bg"><button data-action="cf-view" id="cfBtnView" class="${fl ? 'on' : ''}" title="Show one page at a time with a flip">${icon('book')} Flip</button><button data-action="cf-thumbs" id="cfBtnTh" class="${th ? 'on' : ''}" title="Page thumbnails">${icon('grid')} Pages</button></div>
+    <div class="cf-bg"><button data-action="cf-pg-print" title="Print / save as PDF — this item only">${icon('printer')} Print</button></div></div>`;
+}
+function cfPvEnhance() {
+  const body = $('#cfPvBody'); if (!body) return;
+  const c = state.cf, pgs = [...body.querySelectorAll('.pgbox')];
+  pgs.forEach((p, i) => { p.style.setProperty('--i', i); });
+  state.cfPg = Math.min(state.cfPg || 0, Math.max(0, pgs.length - 1));
+  const view = $('.cf-view'); if (view) { view.classList.toggle('flip', state.cfView === 'flip'); view.classList.toggle('th', state.cfThumbs !== false); }
+  const tot = CF_SECTIONS.length, done = cfDone(c), ring = $('#cfRingC'); if (ring) ring.style.strokeDashoffset = (94.25 * (1 - done / tot)).toFixed(2);
+  const rt = $('#cfRingT'); if (rt) rt.textContent = done + '/' + tot;
+  const sub = $('#cfPvSub'); if (sub) sub.textContent = (c.name || 'New subject') + (c.code ? ' · ' + c.code : '');
+  $$('#cfRail .cf-tab').forEach(t => { const d = t.querySelector('.cf-dot'); if (d) d.classList.toggle('ok', cfCount(c, t.dataset.sec) > 0); });
+  clearTimeout(cfThT); cfThT = setTimeout(cfBuildThumbs, 140);
+  cfPvMark();
+}
+function cfBuildThumbs() {
+  const th = $('#cfThumbs'), body = $('#cfPvBody'), view = $('.cf-view'); if (!th || !body || !view) return;
+  const pgs = [...body.querySelectorAll('.pgbox')], show = state.cfThumbs !== false && pgs.length > 1 && pgs.length <= 40;
+  th.classList.toggle('has', show);
+  if (!show) { th.innerHTML = ''; cfFitPages(); return; }
+  th.innerHTML = pgs.map((p, i) => { const land = p.classList.contains('WordSection2'), pw = land ? 1123 : 794, ph = land ? 794 : 1123, k = 80 / pw; return '<button class="cf-th" data-action="cf-pg" data-i="' + i + '" title="Page ' + (i + 1) + '"><div class="cf-thp" style="height:' + Math.round(ph * k) + 'px"><div class="cf-thc" style="width:' + pw + 'px;height:' + ph + 'px;transform:scale(' + k.toFixed(4) + ')"></div></div><small>' + (i + 1) + '</small></button>'; }).join('');
+  const fit = () => cfFitPages();
+  th.querySelectorAll('.cf-thc').forEach((box, i) => { const q = pgs[i].cloneNode(true); q.style.zoom = ''; q.style.margin = '0'; q.style.animation = 'none'; q.style.boxShadow = 'none'; q.style.transform = 'none'; q.classList.remove('cur'); box.appendChild(q); });
+  cfPvMark(); fit();   /* the strip takes width: fit the pages again */
+}
+function cfPvMark() {
+  const body = $('#cfPvBody'); if (!body) return;
+  const pgs = [...body.querySelectorAll('.pgbox')], n = pgs.length, i = Math.min(state.cfPg || 0, Math.max(0, n - 1));
+  const no = $('#cfPgNo'); if (no) no.textContent = n ? (i + 1) + ' / ' + n : '— / —';
+  $$('#cfThumbs .cf-th').forEach((b, k) => b.classList.toggle('on', k === i));
+  const on = $('#cfThumbs .cf-th.on'), box = $('#cfThumbs'); if (on && box) box.scrollTop = on.offsetTop - box.clientHeight / 2 + on.offsetHeight / 2;
+  if (state.cfView === 'flip') pgs.forEach((p, k) => p.classList.toggle('cur', k === i));
+  const z = $('#cfZoomNo'); if (z) z.textContent = Math.round((state.cfZoom || 1) * 100) + '%';
+}
+function cfGoPage(i, d) {
+  const body = $('#cfPvBody'); if (!body) return; const pgs = [...body.querySelectorAll('.pgbox')]; if (!pgs.length) return;
+  const cur = state.cfPg || 0, to = Math.max(0, Math.min(pgs.length - 1, i !== null && i !== undefined ? i : cur + d));
+  const view = $('.cf-view'); if (view) view.classList.toggle('dir-prev', to < cur);
+  state.cfPg = to;
+  if (state.cfView === 'flip') { pgs.forEach(p => p.classList.remove('cur')); void body.offsetWidth; pgs[to].classList.add('cur'); body.scrollTop = 0; }
+  else body.scrollTo({ top: pgs[to].getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop - 14, behavior: 'smooth' });
+  cfPvMark();
+}
+document.addEventListener('scroll', ev => {
+  const b = ev.target; if (!b || b.id !== 'cfPvBody' || state.cfView === 'flip' || cfScT) return;
+  cfScT = requestAnimationFrame(() => { cfScT = 0; const top = b.getBoundingClientRect().top + b.clientHeight / 3; let k = 0; [...b.querySelectorAll('.pgbox')].forEach((p, i) => { if (p.getBoundingClientRect().top <= top) k = i; }); if (k !== state.cfPg) { state.cfPg = k; cfPvMark(); } });
+}, true);
+document.addEventListener('keydown', ev => {
+  const pv = $('#cfPreview'); if (!pv || $('#modal') || /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '') || !pv.matches(':hover')) return;
+  if (ev.key === 'ArrowRight' || ev.key === 'PageDown') { ev.preventDefault(); cfGoPage(null, 1); }
+  else if (ev.key === 'ArrowLeft' || ev.key === 'PageUp') { ev.preventDefault(); cfGoPage(null, -1); }
+  else if (ev.key === '+' || ev.key === '=') { state.cfZoom = Math.min(2.5, (state.cfZoom || 1) * 1.2); cfFitPages(); cfPvMark(); }
+  else if (ev.key === '-') { state.cfZoom = Math.max(0.4, (state.cfZoom || 1) / 1.2); cfFitPages(); cfPvMark(); }
+});
+
 /* ---------- save / open / list ---------- */
 function cfSave() {
   const c = state.cf;
@@ -1322,7 +1386,12 @@ function cfListHTML(school, dept, head, can) {
 }
 
 const CourseFileActions = {
-  'cf-sel': el => { state.cfSel = el.dataset.sec; state.cfFile = 0; cfPrev(true); },
+  'cf-sel': el => { state.cfSel = el.dataset.sec; state.cfFile = 0; state.cfPg = 0; cfPrev(true); },
+  'cf-pg': el => cfGoPage(el.dataset.i !== undefined ? +el.dataset.i : null, el.dataset.d ? +el.dataset.d : 0),
+  'cf-zoom': el => { const d = el.dataset.d; state.cfZoom = d === 'fit' ? 1 : Math.max(0.4, Math.min(2.5, (state.cfZoom || 1) * (d === '+' ? 1.2 : 1 / 1.2))); cfFitPages(); cfPvMark(); },
+  'cf-view': () => { state.cfView = state.cfView === 'flip' ? 'scroll' : 'flip'; const b = $('#cfBtnView'); if (b) b.classList.toggle('on', state.cfView === 'flip'); const v = $('.cf-view'); if (v) v.classList.toggle('flip', state.cfView === 'flip'); $$('#cfPvBody .pgbox').forEach(p => p.classList.remove('cur')); cfPvMark(); },
+  'cf-thumbs': () => { state.cfThumbs = state.cfThumbs === false; const b = $('#cfBtnTh'); if (b) b.classList.toggle('on', state.cfThumbs !== false); const v = $('.cf-view'); if (v) v.classList.toggle('th', state.cfThumbs !== false); cfBuildThumbs(); setTimeout(cfFitPages, 30); },
+  'cf-pg-print': async () => { const c = state.cf; if (!cfNeed(c)) return; try { if (cfSel() === 'courseplan') await cfCpEnsure(c); } catch (e) { return toast('Could not load the course plan: ' + e.message, 'err'); } const h = cfSheets(c); if (!h) return toast('Nothing to print in this item yet', 'err'); cfPrintHTML(h, cfFileName(c) + '_' + cfSel()); },
   'cf-pvfile': el => { state.cfFile = +el.dataset.i; cfPrev(true); },
   'cf-new': () => { state.cf = cfBlank(); state.cfSel = CF_SECTIONS[0].id; state.cfFile = 0; rerender(); },
   'cf-save': () => cfSave(),
