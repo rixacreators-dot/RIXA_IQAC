@@ -522,7 +522,7 @@ function momFormHTML() {
     : `<p class="muted small" style="margin:0 0 6px">No members yet — they are read from the description, or click “Load Department Staff”. Blank rows are printed for signatures.</p>`}
   <div class="mom-sec"><span>Signatories</span></div>
   <input class="mom-input" data-mom="signatories" value="${esc(m.signatories.join(', '))}" placeholder="HOD, Dean, REGISTRAR">
-  <div class="mom-sec"><span>Action Taken</span><button class="btn sm" data-action="mom-action-add">${icon('plus')} Add</button></div>
+  <div class="mom-sec"><span>Action Taken</span><span class="btn-group"><button class="btn sm" data-action="mom-action-ai" title="Write the Action Taken points from the agenda and discussion">${icon('sparkle')} Generate with AI</button><button class="btn sm" data-action="mom-action-add">${icon('plus')} Add</button></span></div>
   ${m.actions.map((a, i) => `<div class="mom-mrow" style="grid-template-columns:26px 1fr 32px"><span class="mom-n">${i + 1}</span><input data-mom-action="${i}" value="${esc(a)}" placeholder="Action taken (optional)"><button class="act del" data-action="mom-action-del" data-i="${i}">${icon('trash')}</button></div>`).join('')}
   <div class="btn-group" style="margin-top:14px"><button class="btn" data-action="mom-atr">${icon('clipboardCheck')} Create ATR items from agenda</button></div>`;
 }
@@ -655,6 +655,12 @@ const MomActions = {
   'mom-agenda-move': el => { const a = state.mom.agenda, i = +el.dataset.i, j = i + +el.dataset.d; if (j < 0 || j >= a.length) return; [a[i], a[j]] = [a[j], a[i]]; momRefresh(); },
   'mom-member-add': () => { state.mom.members.push({ name: '', designation: '' }); momRefresh(); const ins = $$('[data-mom-member][data-k="name"]'); ins[ins.length - 1].focus(); },
   'mom-member-del': el => { state.mom.members.splice(+el.dataset.i, 1); momRefresh(); },
+  'mom-action-ai': el => {
+    const m = state.mom; if (!m.agenda.some(a => a.title.trim())) return toast('Add the agenda items first', 'err');
+    if (!aiEnabled()) { m.actions = deriveActions(m.agenda); while (m.actions.length < 3) m.actions.push(''); momRefresh(); return toast('Offline mode used. Add an API key in Settings → AI Assistant for AI-written action points.', 'err'); }
+    state.momActRuns = (state.momActRuns || 0) + 1;
+    momBusy(el, 'Writing…', async () => { await aiGenerateActions(m, state.momInstr, state.momActRuns); momRefresh(); toast('Action Taken written by ' + ({ openai: 'ChatGPT', gemini: 'Gemini', anthropic: 'Claude' }[aiProvider()] || 'AI') + ' — review, then Save MoM'); });
+  },
   'mom-action-add': () => { state.mom.actions.push(''); momRefresh(); },
   'mom-action-del': el => { state.mom.actions.splice(+el.dataset.i, 1); momRefresh(); },
   'mom-load-staff': () => {

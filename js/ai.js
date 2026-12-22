@@ -137,6 +137,18 @@ async function aiRewriteMoM(m, instruction, attempt = 1) {
   return m;
 }
 
+const ACTIONS_AI_SCHEMA = { type: 'object', additionalProperties: false, required: ['actions'], properties: { actions: { type: 'array', items: { type: 'string' } } } };
+/* Write the "Action Taken" section from the agenda and the discussion that are already in the MoM */
+async function aiGenerateActions(m, instruction, attempt = 1) {
+  const body = m.agenda.filter(x => x.title.trim()).map((x, i) => `${i + 1}. ${x.title}${x.discussion ? ' — ' + x.discussion.replace(/\n/g, ' ') : ''}`).join('\n');
+  if (!body) throw new Error('Add the agenda items first');
+  const user = `Meeting: ${m.nature || 'Department Meeting'}${m.date ? ' on ' + dmy(m.date) : ''}.\n\nAgenda and discussion:\n${body}\n\nWrite ONLY the "Action Taken" section: 4 to 6 action statements, each linked to one agenda item above — what is to be done, by whom (HOD, faculty members, class advisors, coordinators, students) and by when only if a date is given. One complete formal sentence each, no numbering, no invented facts.${instruction ? '\nExtra instruction from the user: ' + instruction : ''}${attempt > 1 ? '\nThis is attempt ' + attempt + ': use different wording from earlier versions.' : ''}`;
+  const r = await aiJSON(aiSystemPrompt(m), user, ACTIONS_AI_SCHEMA);
+  const list = (r.actions || []).map(x => String(x).trim().replace(/^\d+[.)]\s*/, '')).filter(Boolean);
+  if (!list.length) throw new Error('The AI returned no action points');
+  m.actions = list; return list;
+}
+
 /* Write (or rewrite) the discussion for one agenda item */
 async function aiRegenerateItem(m, i, instruction) {
   const a = m.agenda[i];
