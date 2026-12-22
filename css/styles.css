@@ -642,3 +642,9 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 14px; }
 @keyframes cfShim { to { background-position: -200% 0; } }
 @media (max-width: 1100px) { .mom-layout:has(#cfPreview) .mom-preview-card { height: auto; } .cf-pvbody { max-height: 80vh; } .cf-view { min-height: 420px; } }
 @media (prefers-reduced-motion: reduce) { .cf-anim .as-page.pgbox, .cf-anim .cf-tab, .cf-th, .cf-prev .empty svg, .cf-shim { animation: none !important; } }
+
+/* full-screen preview */
+body.cf-fs { overflow: hidden; }
+.mom-layout:has(#cfPreview) .mom-preview-card.cf-full { position: fixed !important; inset: 0; z-index: 900; height: 100vh !important; max-height: none; width: auto; border-radius: 0; margin: 0; border: 0; }
+.cf-full .cf-pvbody { padding: 22px 18px 40px; }
+.cf-bar button { white-space: nowrap; }

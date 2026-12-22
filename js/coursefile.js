@@ -1319,14 +1319,15 @@ function cfPvBar() {
   const th = state.cfThumbs !== false, fl = state.cfView === 'flip';
   return `<div class="cf-bar" id="cfBar">
     <div class="cf-bg"><button data-action="cf-pg" data-d="-1" title="Previous page (←)">${icon('chevronLeft')}</button><span id="cfPgNo">— / —</span><button data-action="cf-pg" data-d="1" title="Next page (→)">${icon('chevronRight')}</button></div>
-    <div class="cf-bg"><button data-action="cf-zoom" data-d="-" title="Zoom out (−)">−</button><span id="cfZoomNo">100%</span><button data-action="cf-zoom" data-d="+" title="Zoom in (+)">+</button><button data-action="cf-zoom" data-d="fit" title="Fit to width">Fit</button></div>
+    <div class="cf-bg"><button data-action="cf-zoom" data-d="-" title="Zoom out (−)">−</button><span id="cfZoomNo">100%</span><button data-action="cf-zoom" data-d="+" title="Zoom in (+)">+</button><button data-action="cf-zoom" data-d="fit" title="Fit to width">Width</button><button data-action="cf-zoom" data-d="page" title="Show the whole page">Page</button></div>
     <div class="cf-bg"><button data-action="cf-view" id="cfBtnView" class="${fl ? 'on' : ''}" title="Show one page at a time with a flip">${icon('book')} Flip</button><button data-action="cf-thumbs" id="cfBtnTh" class="${th ? 'on' : ''}" title="Page thumbnails">${icon('grid')} Pages</button></div>
-    <div class="cf-bg"><button data-action="cf-pg-print" title="Print / save as PDF — this item only">${icon('printer')} Print</button></div></div>`;
+    <div class="cf-bg"><button data-action="cf-full" id="cfBtnFull" title="Full screen preview (F · Esc to close)">⤢ Full screen</button><button data-action="cf-pg-print" title="Print / save as PDF — this item only">${icon('printer')} Print</button></div></div>`;
 }
 function cfPvEnhance() {
   const body = $('#cfPvBody'); if (!body) return;
   const c = state.cf, pgs = [...body.querySelectorAll('.pgbox')];
   pgs.forEach((p, i) => { p.style.setProperty('--i', i); });
+  { const fb = $('#cfBtnFull'); if (fb) fb.innerHTML = document.body.classList.contains('cf-fs') ? '✕ Exit full screen' : '⤢ Full screen'; }
   state.cfPg = Math.min(state.cfPg || 0, Math.max(0, pgs.length - 1));
   const view = $('.cf-view'); if (view) { view.classList.toggle('flip', state.cfView === 'flip'); view.classList.toggle('th', state.cfThumbs !== false); }
   const tot = CF_SECTIONS.length, done = cfDone(c), ring = $('#cfRingC'); if (ring) ring.style.strokeDashoffset = (94.25 * (1 - done / tot)).toFixed(2);
@@ -1368,9 +1369,19 @@ document.addEventListener('scroll', ev => {
   const b = ev.target; if (!b || b.id !== 'cfPvBody' || state.cfView === 'flip' || cfScT) return;
   cfScT = requestAnimationFrame(() => { cfScT = 0; const top = b.getBoundingClientRect().top + b.clientHeight / 3; let k = 0; [...b.querySelectorAll('.pgbox')].forEach((p, i) => { if (p.getBoundingClientRect().top <= top) k = i; }); if (k !== state.cfPg) { state.cfPg = k; cfPvMark(); } });
 }, true);
+window.addEventListener('hashchange', () => document.body.classList.remove('cf-fs'));
+function cfFull(on) {
+  const card = $('#cfPreview') && $('#cfPreview').closest('.mom-preview-card'); if (!card) return;
+  const to = on === undefined ? !card.classList.contains('cf-full') : on;
+  card.classList.toggle('cf-full', to); document.body.classList.toggle('cf-fs', to);
+  const b = $('#cfBtnFull'); if (b) b.innerHTML = to ? '✕ Exit full screen' : '⤢ Full screen';
+  state.cfZoom = 1; setTimeout(() => { cfFitPages(); cfPvMark(); }, 60);
+}
 document.addEventListener('keydown', ev => {
+  if (ev.key === 'Escape' && document.body.classList.contains('cf-fs') && !$('#modal')) { cfFull(false); return; }
   const pv = $('#cfPreview'); if (!pv || $('#modal') || /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '') || !pv.matches(':hover')) return;
-  if (ev.key === 'ArrowRight' || ev.key === 'PageDown') { ev.preventDefault(); cfGoPage(null, 1); }
+  if ((ev.key === 'f' || ev.key === 'F') && !ev.ctrlKey && !ev.metaKey) { cfFull(); }
+  else if (ev.key === 'ArrowRight' || ev.key === 'PageDown') { ev.preventDefault(); cfGoPage(null, 1); }
   else if (ev.key === 'ArrowLeft' || ev.key === 'PageUp') { ev.preventDefault(); cfGoPage(null, -1); }
   else if (ev.key === '+' || ev.key === '=') { state.cfZoom = Math.min(2.5, (state.cfZoom || 1) * 1.2); cfFitPages(); cfPvMark(); }
   else if (ev.key === '-') { state.cfZoom = Math.max(0.4, (state.cfZoom || 1) / 1.2); cfFitPages(); cfPvMark(); }
@@ -1679,7 +1690,7 @@ function cfListHTML(school, dept, head, can) {
 const CourseFileActions = {
   'cf-sel': el => { state.cfSel = el.dataset.sec; state.cfFile = 0; state.cfPg = 0; cfPrev(true); },
   'cf-pg': el => cfGoPage(el.dataset.i !== undefined ? +el.dataset.i : null, el.dataset.d ? +el.dataset.d : 0),
-  'cf-zoom': el => { const d = el.dataset.d; state.cfZoom = d === 'fit' ? 1 : Math.max(0.4, Math.min(2.5, (state.cfZoom || 1) * (d === '+' ? 1.2 : 1 / 1.2))); cfFitPages(); cfPvMark(); },
+  'cf-full': () => cfFull(), 'cf-zoom': el => { const d = el.dataset.d; if (d === 'page') { const b = $('#cfPvBody'), p = b && b.querySelector('.pgbox'); if (p) { const land = p.classList.contains('WordSection2'), pw = land ? 1123 : 794, ph = land ? 794 : 1123, base = Math.min(1, (b.clientWidth - 32) / pw); state.cfZoom = Math.max(0.4, Math.min(2.5, ((b.clientHeight - 44) / ph) / base)); cfFitPages(); cfPvMark(); const pg = b.querySelectorAll('.pgbox')[state.cfPg || 0]; if (pg) b.scrollTop = pg.offsetTop - 12; } return; } state.cfZoom = d === 'fit' ? 1 : Math.max(0.4, Math.min(2.5, (state.cfZoom || 1) * (d === '+' ? 1.2 : 1 / 1.2))); cfFitPages(); cfPvMark(); },
   'cf-view': () => { state.cfView = state.cfView === 'flip' ? 'scroll' : 'flip'; const b = $('#cfBtnView'); if (b) b.classList.toggle('on', state.cfView === 'flip'); const v = $('.cf-view'); if (v) v.classList.toggle('flip', state.cfView === 'flip'); $$('#cfPvBody .pgbox').forEach(p => p.classList.remove('cur')); cfPvMark(); },
   'cf-thumbs': () => { state.cfThumbs = state.cfThumbs === false; const b = $('#cfBtnTh'); if (b) b.classList.toggle('on', state.cfThumbs !== false); const v = $('.cf-view'); if (v) v.classList.toggle('th', state.cfThumbs !== false); cfBuildThumbs(); setTimeout(cfFitPages, 30); },
   'cf-pg-print': async () => { const c = state.cf; if (!cfNeed(c)) return; try { if (cfSel() === 'courseplan') await cfCpEnsure(c); } catch (e) { return toast('Could not load the course plan: ' + e.message, 'err'); } const h = cfSheets(c); if (!h) return toast('Nothing to print in this item yet', 'err'); cfPrintHTML(h, cfFileName(c) + '_' + cfSel()); },
