@@ -1673,8 +1673,10 @@ function cfCtxFor(c) {
   const sc = D().settings.schools.find(q => q.name === c.school), dp = sc && sc.departments.find(q => q.name === c.department);
   return { school: c.school, department: c.department, back: sc && dp ? `#/iqac/reports/${sc.id}/${dp.id}/coursefile` : '#/iqac/reports' };
 }
+let cfListSync = 0;
 function cfListHTML(school, dept, head, can) {
   const list = cfFor(school, dept);
+  if (Date.now() - cfListSync > 15000 && typeof Cloud !== 'undefined') { cfListSync = Date.now(); setTimeout(() => Cloud.refresh().then(ch => { if (ch && typeof rerender === 'function' && /coursefile\s*$/.test(location.hash)) rerender(); }), 30); }   /* always show what the other users have saved */
   const btn = can ? `<button class="btn primary" data-action="cf-create" data-s="${school.id}" data-d="${dept.id}">${icon('plus')} New Subject</button>` : '';
   const refresh = `<button class="btn" data-action="cloud-refresh" title="Load what other users saved">↻ Refresh</button>`;
   const tot = CF_SECTIONS.length;

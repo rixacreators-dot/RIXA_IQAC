@@ -648,3 +648,11 @@ body.cf-fs { overflow: hidden; }
 .mom-layout:has(#cfPreview) .mom-preview-card.cf-full { position: fixed !important; inset: 0; z-index: 900; height: 100vh !important; max-height: none; width: auto; border-radius: 0; margin: 0; border: 0; }
 .cf-full .cf-pvbody { padding: 22px 18px 40px; }
 .cf-bar button { white-space: nowrap; }
+
+/* the form column never grows over the preview (long option texts in a select, long button rows) */
+.mom-layout:has(#cfPreview) { grid-template-columns: minmax(320px, 4fr) minmax(0, 7fr); }
+.mom-layout:has(#cfPreview) > :first-child { min-width: 0; }
+.mom-layout:has(#cfPreview) > :first-child select, .mom-layout:has(#cfPreview) > :first-child input.mom-input, .mom-layout:has(#cfPreview) > :first-child textarea { max-width: 100%; width: 100%; box-sizing: border-box; text-overflow: ellipsis; }
+.mom-layout:has(#cfPreview) > :first-child .btn-group { flex-wrap: wrap; }
+.mom-layout:has(#cfPreview) > :first-child .cf-sec, .mom-layout:has(#cfPreview) > :first-child .card { min-width: 0; overflow-wrap: anywhere; }
+.mom-layout:has(#cfPreview) .mom-preview-card { align-self: start; }
