@@ -56,9 +56,9 @@ function cfAY() { const d = new Date(), y = d.getMonth() >= 5 ? d.getFullYear() 
 function cfBlank() {
   const c = (state.cfCtx || {}), s = D().settings;
   return { id: null, school: c.school || s.school, department: c.department || s.department, code: '', name: '', faculty: '', className: '', semester: 'V', year: cfAY(), credits: '',
-    books: [{ title: '', author: '', publisher: '', edition: '', yr: '' }], notes: '', assignments: [], seminarTopics: '', tt: null, cp: null, tbFrom: '1', tbTo: '5', nlClass: '', nlManual: false, nlWhy: '', files: Object.fromEntries(CF_SECTIONS.map(x => [x.id, []])) };
+    books: [{ title: '', author: '', publisher: '', edition: '', yr: '' }], notes: '', assignments: [], seminarTopics: '', tt: null, cp: null, syl: null, tbFrom: '1', tbTo: '5', nlClass: '', nlManual: false, nlWhy: '', files: Object.fromEntries(CF_SECTIONS.map(x => [x.id, []])) };
 }
-function cfCount(c, sec) { if (CF_FIXED[sec]) return 1; if (sec === 'timetable') return c.tt && c.tt.cols ? 1 : 0; if (sec === 'namelist') return c.nlClass ? 1 : 0; if (sec === 'courseplan') return c.cp ? 1 : 0; return (c.files[sec] || []).length + (sec === 'assignment' ? (c.assignments || []).filter(a => cfQs(a).length).length : 0) + (sec === 'seminar' && cfQs({ topics: c.seminarTopics }).length ? 1 : 0) + (sec === 'textbook' ? c.books.filter(b => b.title.trim()).length : 0); }
+function cfCount(c, sec) { if (CF_FIXED[sec]) return 1; if (sec === 'timetable') return c.tt && c.tt.cols ? 1 : 0; if (sec === 'namelist') return c.nlClass ? 1 : 0; if (sec === 'courseplan') return c.cp ? 1 : 0; if (sec === 'syllabus' && c.syl) return 1; return (c.files[sec] || []).length + (sec === 'assignment' ? (c.assignments || []).filter(a => cfQs(a).length).length : 0) + (sec === 'seminar' && cfQs({ topics: c.seminarTopics }).length ? 1 : 0) + (sec === 'textbook' ? c.books.filter(b => b.title.trim()).length : 0); }
 function cfQs(a) { return String(a.topics || '').split('\n').map(t => t.trim().replace(/^\d+[.)]\s*/, '')).filter(Boolean); }
 /* ---------- Sheets in the department's SOP format, split into real A4 pages ---------- */
 const MMPX = 3.7795;   /* px per mm at 96 dpi */
@@ -121,6 +121,21 @@ div.WordSection2{page:WordSection2}
 .as-page th.diag{background:linear-gradient(to top right,transparent calc(50% - 1px),#000 50%,transparent calc(50% + 1px));position:relative;height:9mm}
 .as-page th.diag .dpo{position:absolute;right:4px;top:1px}.as-page th.diag .dco{position:absolute;left:4px;bottom:1px}
 .as-page .nlh{text-align:center;font-weight:bold;font-size:11pt;margin:2mm 0 3mm}
+.as-page .syf{flex:1;min-height:0;display:flex;flex-direction:column;border:1px solid #1b2a5e;padding:3mm 5mm 0;font-family:Cambria,"Times New Roman",serif;position:relative}
+.as-page .syh{display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:3mm}
+.as-page .syh img{height:12mm;width:auto}
+.as-page .syt{color:#c00000;font-weight:bold;font-size:9pt;text-align:right}
+.as-page .syb{flex:1;min-height:0;overflow:hidden}
+.as-page .syfoot{padding:3mm 0;font-size:9pt;color:#555}.as-page .syfoot b{color:#c00000}
+.as-page .sybar{background:#0b2a6b;color:#fff;font-weight:bold;padding:2px 6px;font-size:9.5pt}
+.as-page .sybar.c{text-align:center;margin-bottom:2mm}
+.as-page table.cpt.sy th{background:#fde3d3}.as-page table.cpt.sy th.bar{background:#0b2a6b;color:#fff;padding:2px 6px}
+.as-page table.cpt.sy td.lb{background:#e1ebf7;font-weight:bold;text-align:center;vertical-align:middle}
+.as-page table.cpt.sy td.syto{text-align:right;font-weight:bold}
+.as-page table.cpt.sy.sm{font-size:9pt}
+.as-page .syuh{display:flex;justify-content:space-between}
+.as-page .syit{display:flex;gap:6px}.as-page .syit span:first-child{flex:0 0 16px}
+.as-page .syi{font-size:9pt;font-style:italic;margin-top:2mm}
 .as-page .afi{flex:1;min-height:0;text-align:center;margin:1mm 0}
 .as-page .lh.sm{height:16mm;margin:0 0 2mm}.as-page .lh.sm img{height:16mm}.as-page .lh.sm .lh-text{line-height:16mm}
 .as-page.afp .sgw{padding-top:3mm}.as-page .afd1{margin:0;font-size:10.5pt}.as-page h4.afh4{margin:3px 0 4px;font-size:11.5pt}
@@ -427,6 +442,7 @@ document.addEventListener('input', ev => {
   else if (t.dataset.cfAs !== undefined) c.assignments[+t.dataset.cfAs][t.dataset.k] = t.value;
   else if (t.dataset.cfBook !== undefined) c.books[+t.dataset.cfBook][t.dataset.k] = t.value;
   else if (t.dataset.afTitle !== undefined) { const [s, i] = t.dataset.afTitle.split('|'); if (c.files[s] && c.files[s][+i]) c.files[s][+i].title = t.value; }
+  else if (c.syl && t.dataset.sy !== undefined) cfSylSet(c, t.dataset.sy, t.value);
   else if (c.cp && c.cp.mode === 'docx' && t.dataset.cp !== undefined) c.cp.kv[t.dataset.cp] = t.value;
   else if (c.tt && t.dataset.tt !== undefined) c.tt[t.dataset.tt] = t.value;
   else if (c.tt && t.dataset.ttC !== undefined) c.tt.course[t.dataset.ttC] = t.value;
@@ -1046,9 +1062,9 @@ const cpBr = t => esc(t).replace(/\n/g, '<br>');
 
 /* ---------- a generic page flow: html blocks and tables are measured, then placed page by page ---------- */
 function cpFrame(inner) { return cfBox(`<div class="cpf"><div class="cpb">${inner}</div><div class="cpfoot">${CP_FOOT}</div></div>`); }
-function cfFlow(segs) {
-  const probe = document.createElement('div'); probe.style.cssText = 'position:absolute;left:-99999px;top:0;visibility:hidden'; probe.innerHTML = `<style>${CF_CSS}</style>${cpFrame('')}`; document.body.appendChild(probe);
-  const cpb = probe.querySelector('.cpb'), W = cpb.clientWidth, CAP = cpb.clientHeight - 4; probe.parentNode.removeChild(probe);
+function cfFlow(segs, frameFn = cpFrame) {
+  const probe = document.createElement('div'); probe.style.cssText = 'position:absolute;left:-99999px;top:0;visibility:hidden'; probe.innerHTML = `<style>${CF_CSS}</style>${frameFn('', 0)}`; document.body.appendChild(probe);
+  const cpb = probe.querySelector('.cpb, .syb'), W = cpb.clientWidth, CAP = cpb.clientHeight - 4; probe.parentNode.removeChild(probe);
   const tblHtml = (s, a, z, head) => `<table class="cpt ${s.cls || ''}">${s.colg || ''}${head ? s.head : ''}<tbody>${s.rows.slice(a, z).join('')}</tbody></table>`;
   const m = document.createElement('div'); m.className = 'as-page cpm'; m.style.cssText = `position:absolute;left:-99999px;top:0;width:${W}px;visibility:hidden`;
   m.innerHTML = `<style>${CF_CSS}</style>` + segs.map(s => s.h !== undefined ? `<div class="mseg" style="display:flow-root">${s.h}</div>` : `<div class="mseg">${tblHtml(s, 0, s.rows.length, true)}</div>`).join('');
@@ -1074,7 +1090,7 @@ function cfFlow(segs) {
       }
     }
   });
-  next(); return pages.map(p => cpFrame(p));
+  next(); return pages.map((p, i) => frameFn(p, i));
 }
 /* a PDF course plan of any size is kept in Supabase Storage; its pages are drawn here when the preview / print / Word needs them */
 const cpImgCache = {}, cpLoading = {};
@@ -1241,6 +1257,7 @@ function cfAfTableRows(rows) {
   return rows.map(r => '<tr><td class="afb"><table class="t2" style="table-layout:fixed">' + colg + '<tr>' + Array.from({ length: n }, (_, i) => '<td>' + cpBr(r[i] || '') + '</td>').join('') + '</tr></table></td></tr>');
 }
 function cfAfPages(c, sec = 'addfile') {
+  if (sec === 'syllabus' && c.syl) return cfSylPages(c);
   const out = [];
   (c.files[sec] || []).forEach(e => {
     const title = e.title || String(e.name || '').replace(/\.[^.]+$/, '');
@@ -1352,28 +1369,41 @@ document.addEventListener('change', ev => {
   ev.stopImmediatePropagation(); t.value = '';
   toast('“' + bad[0].name + '” is empty (0 bytes) — the download or copy did not finish. Download / copy it again to a normal folder (not an online-only cloud folder) and select it again.', 'err');
 }, true);
-/* ---------- Syllabus: add the whole syllabus book; only this subject's pages are picked out (by subject name / code) ---------- */
-/* the pages of a syllabus PDF, grouped by course: a course starts on the page that has the course heading table and "COURSE OUTCOMES";
-   the pages after it (the CO–PO mapping …) belong to it until the next course starts */
-async function cfSyllabusIndex(file) {
-  const pages = await cfPdfPages(file), lines = pages.map(items => cfTtLines(items).map(l => l.text)), starts = [];
-  const HDR = /Subject\s+(Subject\s+)?Title|Course\s*Code\s+Course\s*Title|Credit\s+(Lecture|L\b)/i, HEAD = /^[A-Z0-9][A-Z0-9 ()&.,'\/–-]{3,80}$/, BAD = /^(SEMESTER|UNIT|REFERENCES?|OBJECTIVE|GOAL|COURSE OUTCOME|LIST OF|MAPPING|TEXT ?BOOK|VISION|MISSION|PEO|PROGRAM|SYLLABUS)|\bPAGE\b|REGULATION|COLLEGE/i;
-  const hasCO = i => [i, i + 1, i + 2].some(k => lines[k] && /Course Outcome/i.test(lines[k].join('\n')));
-  lines.forEach((ln, i) => {
-    const h = ln.findIndex(l => HDR.test(l)); if (h < 0 || !hasCO(i)) return;
-    let title = '', code = '', sem = (ln.find(l => /^SEMESTER\s*[–-]/i.test(l)) || '').trim(), prog = ((ln.find(l => /\bPage\s*\|/.test(l)) || '').replace(/^.*Page\s*\|\s*/, '')).trim();
-    const before = (ln[h - 1] || '').trim();
-    if (h >= 1 && HEAD.test(before) && before === before.toUpperCase() && !BAD.test(before)) title = before;     /* style 1: the course name is a capital-letter heading above the table */
-    else {                                                                                                     /* style 2: it is the first row of the table */
-      const row = ln[h + 1] || '', m = row.match(/^(?:([A-Z0-9][A-Z0-9-]{4,})\s+)?(.+?)\s+(\d+)\s+(\d+|–|-)\s+(\d+|–|-)\s+(\d+|–|-)\s+(.+)$/);
-      code = m && m[1] && /\d/.test(m[1]) ? m[1] : ''; title = (m ? (m[1] && !code ? m[1] + ' ' + m[2] : m[2]) : row.replace(/\s+\d+.*$/, '')).trim();
-    }
-    if (!title) return;
+/* ---------- Syllabus: whatever syllabus the staff upload (PDF or Word, any layout) is read and written again in the SOP syllabus format ---------- */
+const SY_HDR = /Subject\s+(Subject\s+)?Title|Course\s*Code\s+Course\s*Title|Credit\s+(Lecture|L\b)/i;
+const SY_HEAD = /^[A-Z0-9][A-Z0-9 ()&.,'\/–-]{3,80}$/;
+const SY_BAD = /^(SEMESTER|UNIT|REFERENCES?|OBJECTIVE|GOAL|COURSE OUTCOME|LIST OF|MAPPING|TEXT ?BOOK|VISION|MISSION|PEO|PROGRAM|SYLLABUS)|\bPAGE\b|REGULATION|COLLEGE/i;
+const SY_FURN = /Regulation\s*\d{4}\s*$|^\d+\s*Page\s*\||^\d{1,3}$/i;
+const SY_ROMAN = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII', 'XIII', 'XIV', 'XV'];
+const SY_ROW = /^(?:([A-Z0-9][A-Z0-9-]{4,})\s+)?(.+?)\s+(\d+)\s+(\d+|–|-)\s+(\d+|–|-)\s+(\d+|–|-)\s+(Theory|Practical|Theor|Project|[A-Za-z]+)$/;
+/* the lines of the file (a PDF page by page; a Word file with its tables flattened to one line per row) */
+async function cfSylSource(file) {
+  const n = file.name.toLowerCase();
+  if (/\.docx$/.test(n)) {
+    const lines = []; cfDocxBlocks(await cfDocxXml(file)).forEach(b => { if (b.t === 'p') b.text.split('\n').forEach(t => lines.push({ t, pg: 0 })); else b.rows.forEach(r => lines.push({ t: r.map(x => String(x).replace(/\n/g, ' ')).join(' '), pg: 0 })); });
+    return { lines, total: 0, kind: 'docx' };
+  }
+  const pages = await cfPdfPages(file), lines = []; pages.forEach((items, i) => cfTtLines(items).forEach(l => lines.push({ t: l.text, pg: i + 1 })));
+  return { lines, total: pages.length, kind: 'pdf' };
+}
+/* a course starts at its table heading ("Course Code | Course Title …" / "Subject | Subject Title | Credit …") that is followed by COURSE OUTCOMES */
+function cfSyllabusIndex(src) {
+  const L = src.lines, N = L.length, starts = [];
+  const hasCO = j => { for (let k = j; k < Math.min(N, j + 90); k++) if (/Course Outcome/i.test(L[k].t)) return true; return false; };
+  for (let j = 0; j < N; j++) {
+    if (!SY_HDR.test(L[j].t) || !hasCO(j)) continue;
+    const last = starts[starts.length - 1]; if (last && j - last.hl < 8) continue;
+    const before = (L[j - 1] ? L[j - 1].t : '').trim(); let title = '', code = '', s0 = j, isHead = false;
+    if (j >= 1 && SY_HEAD.test(before) && before === before.toUpperCase() && !SY_BAD.test(before)) { title = before; s0 = j - 1; isHead = true; }
+    else for (let k = j + 1; k < Math.min(N, j + 7); k++) { const r = L[k].t.match(SY_ROW); if (r && !/^(Code|Subject)/i.test(L[k].t)) { code = r[1] && /\d/.test(r[1]) ? r[1] : ''; title = ((r[1] && !code ? r[1] + ' ' : '') + r[2]).trim(); break; } }
+    if (!title) continue;
+    for (let k = Math.max(0, s0 - 5); k < s0; k++) if (/^SEMESTER\s*[–-]/i.test(L[k].t) || /\bPage\s*\|/.test(L[k].t) || /Regulation\s*\d{4}\s*$/i.test(L[k].t)) { s0 = k; break; }
+    const sem = (L.slice(s0, j + 1).find(x => /^SEMESTER\s*[–-]/i.test(x.t)) || { t: '' }).t.trim(), prog = ((L.slice(s0, j + 1).find(x => /\bPage\s*\|/.test(x.t)) || { t: '' }).t.replace(/^.*Page\s*\|\s*/, '')).trim();
     const key = title.replace(/\s*[–-]\s*(CORE|ELECTIVE|ALLIED|SKILL ENHANCEMENT|VALUE ADDED)(\s+(PRACTICAL|THEORY))?\s*$/i, '').replace(/\s+CORE\s+PRACTICAL\s*$/i, ' PRACTICAL').replace(/\s*\(THEORY\)\s*/i, ' ').trim();
-    starts.push({ title, key, code, sem, prog, start: i + 1, end: i + 1, h });
-  });
-  starts.forEach((x, k) => { const nx = starts[k + 1]; const end = nx ? (nx.start === x.start ? x.start : (nx.h > 4 ? nx.start : nx.start - 1)) : pages.length; x.end = Math.max(x.start, Math.min(end, x.start + 5)); });
-  return { courses: starts, total: pages.length };
+    starts.push({ title, key, code, sem, prog, s0, hl: j, isHead, start: L[s0].pg, end: L[s0].pg, e0: N - 1 });
+  }
+  starts.forEach((x, k) => { const nx = starts[k + 1]; x.e0 = Math.min(nx ? nx.s0 - 1 : N - 1, x.s0 + 500); x.end = L[x.e0].pg || x.start; });
+  return { courses: starts, total: src.total };
 }
 function cfSylScore(x, c) {
   const nm = cfNorm(c.name), cd = String(c.code || '').toUpperCase(), cw = cfWordsOf(c.name), xt = cfNorm(x.key || x.title); let s = 0;
@@ -1381,11 +1411,135 @@ function cfSylScore(x, c) {
   else if (nm && xt === nm) s = 9;
   else if (nm && xt && (xt.includes(nm) || nm.includes(xt))) s = 7;
   else { const tw = cfWordsOf(x.key || x.title), common = cw.filter(w => tw.includes(w)).length; if (cw.length && common) s = 6 * common / Math.max(cw.length, tw.length); }
-  if (s >= 5) { const wantP = /\(P\)|practical|\blab\b/i.test(c.name) || /P$/i.test(c.code || ''); s += wantP === /PRACTICAL/i.test(x.title) ? 0.5 : -0.5; }   /* theory vs practical of the same subject */
+  if (s >= 5) { const wantP = /\(P\)|practical|\blab\b/i.test(c.name) || /P$/i.test(c.code || ''); s += wantP === /PRACTICAL/i.test(x.title) ? 0.5 : -0.5; }
   if (s >= 2) { const hint = cfClassWords((c.tt ? c.tt.classLine : '') + ' ' + (c.className || '')), pw = cfClassWords(x.prog + ' ' + x.sem); s += 0.1 * hint.filter(w => pw.includes(w)).length; }
   return s;
 }
 function cfSylMatch(list, c) { let best = -1, score = 0; list.forEach((x, i) => { const s = cfSylScore(x, c); if (s > score) { score = s; best = i; } }); return score >= 5 ? best : -1; }
+/* the lines of one course → the fields of the SOP syllabus page */
+function cfSylParse(seg, ctx) {
+  const m = { sem: '', tag: '', code: '', title: '', credit: '', L: '', T: '', P: '', ctype: '', prereq: '', intro: '', focus: '', outcomes: [], units: [], total: '', textbooks: [], references: [], web: [], poHead: [], matrix: [], prog: '', reg: '2024', pg0: ctx.pg0 || 1 };
+  let L = seg.map(s => String(s).replace(/\s+/g, ' ').trim()).filter(Boolean);
+  L.forEach(l => { const pm = l.match(/\bPage\s*\|\s*(.+)$/); if (pm && !m.prog) m.prog = pm[1].trim(); const rm = l.match(/Regulation\s*(\d{4})/i); if (rm) m.reg = rm[1]; if (/^SEMESTER\s*[–-]/i.test(l) && !m.sem) m.sem = l; });
+  L = L.filter(l => !SY_FURN.test(l));
+  const bullet = /^([●○•▪]|-)\s+/, itemStart = /^(\d+[.)]|[●○•▪]|-)\s+/;
+  const items = lines => { const out = []; lines.forEach(l => { if (itemStart.test(l) || !out.length) out.push(l.replace(itemStart, '')); else out[out.length - 1] += ' ' + l; }); return out; };
+  /* course table */
+  const h = L.findIndex(l => SY_HDR.test(l)); let rowTitle = '';
+  if (h >= 0) for (let k = h + 1; k < Math.min(L.length, h + 7); k++) { const r = L[k].match(SY_ROW); if (r && !/^(Code|Subject)/i.test(L[k])) { m.code = r[1] && /\d/.test(r[1]) ? r[1] : ''; rowTitle = ((r[1] && !m.code ? r[1] + ' ' : '') + r[2]).trim(); m.credit = r[3]; m.L = r[4]; m.T = r[5]; m.P = r[6]; m.ctype = r[7]; break; } }
+  const head = ctx.heading || '';
+  m.title = head ? cfTitleCase((ctx.key || head).replace(/\s+PRACTICAL$/i, '')) + (/PRACTICAL/i.test(head) ? ' (Practical)' : '') : rowTitle;
+  const tg = head.match(/[–-]\s*(CORE|ELECTIVE|ALLIED)\b|\b(CORE|ELECTIVE|ALLIED)\s+PRACTICAL\s*$/i); if (tg) m.tag = (tg[1] || tg[2]).toUpperCase();
+  /* introduction */
+  const take = (re, stop) => { const i = L.findIndex(l => re.test(l)); if (i < 0) return ''; const out = [L[i].replace(re, '').trim()]; for (let k = i + 1; k < L.length && !stop.test(L[k]); k++) out.push(L[k]); return out.join(' ').replace(/\s+/g, ' ').trim(); };
+  m.prereq = take(/^Prerequisites?\s*[:\-–]?\s*/i, /^(Course Introduction|Course Focus|COURSE OUTCOMES|Goal)/i);
+  m.intro = take(/^Course Introduction\s*/i, /^(Course Focus|COURSE OUTCOMES|Prerequisites)/i) || take(/^Goal\s*:\s*/i, /^(Objectives?|Course Outcome)/i);
+  m.focus = take(/^Course Focus on\s*/i, /^(COURSE OUTCOMES|On completion)/i);
+  const oj = L.findIndex(l => /^Objectives?\s*:?/i.test(l));
+  if (oj >= 0) { const ob = []; const first = L[oj].replace(/^Objectives?\s*:?\s*/i, ''); if (first) ob.push(first); for (let k = oj + 1; k < L.length && !/^Course Outcome/i.test(L[k]); k++) ob.push(L[k]); const it = items(ob).filter(Boolean); if (it.length) m.intro = (m.intro ? m.intro + '\n' : '') + 'Objectives:\n' + it.map((x, i) => (i + 1) + '. ' + x).join('\n'); }
+  /* course outcomes */
+  const UNIT = /^Unit\s+([IVX]+)\b\s*[:.\-–]?\s*(.*)$/i, oi = L.findIndex(l => /^COURSE OUTCOMES?\b|^Course Outcomes?\s*:?$|^Course Outcomes?\s*:/i.test(l));
+  const u0 = L.findIndex((l, i) => i > Math.max(oi, 0) && UNIT.test(l)), cc = L.findIndex(l => /^COURSE CONTENT/i.test(l));
+  const oEnd = [u0, cc].filter(x => x >= 0).sort((a, b) => a - b)[0] ?? L.length;
+  if (oi >= 0) for (let k = oi + 1; k < oEnd; k++) { const l = L[k], mm = l.match(/^CO\s*(\d+)\s*[:.\-–]?\s*(.*)$/i); if (mm) m.outcomes.push(mm[2]); else if (m.outcomes.length && !/^On completion/i.test(l)) m.outcomes[m.outcomes.length - 1] += ' ' + l; }
+  /* units (and the list of practicals) */
+  const STOP = /^(Total\s*:|Text\s*Books?\b|Textbook\b|Reference\s*Books?|REFERENCES?\b|Web\s*Resources?|MAPPING OF|Mapping of Course)/i;
+  let k = u0 >= 0 ? u0 : L.length, cur = null; const units = [];
+  for (; k < L.length; k++) {
+    const l = L[k]; if (STOP.test(l)) break;
+    const um = l.match(UNIT);
+    if (um) { cur = { t: '', p: '', x: [] }; units.push(cur); const rest = um[2], pm = rest.match(/^(.*?)\s+(\d+)\s+Periods?\s*(.*)$/i); if (pm) { cur.t = pm[1].trim(); cur.p = pm[2]; if (pm[3]) cur.x.push(pm[3]); } else if (rest) cur.x.push(rest); }
+    else if (/^LIST OF PRACTICALS/i.test(l)) { cur = { t: 'List of Practicals', p: '', x: [], lab: 'Practicals', list: true }; units.push(cur); const rest = l.replace(/^LIST OF PRACTICALS\s*:?\s*/i, ''); if (rest) cur.x.push(rest); }
+    else if (cur) cur.x.push(l);
+  }
+  m.units = units.map(u => {
+    let text = u.list ? items(u.x).map((x, i) => (i + 1) + '. ' + x).join('\n') : items2(u.x), t = u.t;
+    if (!t) { const mm = text.match(/^([^:\n]{3,70}):\s*([\s\S]*)$/); if (mm) { t = mm[1].trim(); text = mm[2].trim(); } }
+    return { t, p: u.p, x: text, lab: u.lab || '' };
+  });
+  function items2(lines) { const out = []; lines.forEach(l => { if (!out.length) out.push(l); else if (itemStart.test(l)) out.push(l); else out[out.length - 1] += ' ' + l; }); return out.map(x => x.replace(bullet, '• ')).join('\n'); }
+  const tl = L.find(l => /^Total\s*:/i.test(l)); m.total = tl ? tl.replace(/^Total\s*:\s*/i, '') : '';
+  if (!m.total && m.units.some(u => u.p)) m.total = m.units.reduce((s, u) => s + (+u.p || 0), 0) + ' Periods';
+  /* books and web resources */
+  const bi = L.findIndex((l, i) => i >= Math.max(u0, 0) && /^(Text\s*Books?|Textbook|Reference\s*Books?|REFERENCES?|Web\s*Resources?)\b/i.test(l)); let mode = '';
+  const add = (arr, s) => { const mm = s.match(/^(\d+)[.)]\s*(.*)$/); if (mm || !arr.length) arr.push(mm ? mm[2] : s); else arr[arr.length - 1] += ' ' + s; };
+  if (bi >= 0) for (const l of L.slice(bi)) {
+    if (/^(MAPPING OF|Mapping of Course)/i.test(l)) break;
+    let mm;
+    if ((mm = l.match(/^Text\s*Books?\s*:?\s*(.*)$/i)) || (mm = l.match(/^Textbook\s*:?\s*(.*)$/i))) { mode = 'textbooks'; if (mm[1]) add(m.textbooks, mm[1]); continue; }
+    if ((mm = l.match(/^Reference\s*Books?\s*:?\s*(.*)$/i)) || (mm = l.match(/^REFERENCES?\s*:?\s*(.*)$/i))) { mode = 'references'; if (mm[1]) add(m.references, mm[1]); continue; }
+    if ((mm = l.match(/^Web\s*Resources?\s*:?\s*(.*)$/i))) { mode = 'web'; if (mm[1]) add(m.web, mm[1]); continue; }
+    if (/^Total\s*:/i.test(l)) continue;
+    if (mode) add(m[mode], l);
+  }
+  /* CO – PO – PSO mapping */
+  const mi = L.findIndex(l => /^(MAPPING OF|Mapping of Course)/i.test(l));
+  if (mi >= 0) {
+    const reg = L.slice(mi), hl = reg.find(l => (l.match(/\b(PSO|PO)\s?\d+\b/gi) || []).length >= 3);
+    if (hl) m.poHead = (hl.match(/\b(PSO|PO)\s?\d+\b/gi) || []).map(x => x.replace(/\s/g, '').toUpperCase());
+    const seen = new Set();
+    reg.forEach((l, i) => {
+      const mm = l.match(/^CO\s*(\d+)\s+(.+)$/i); if (!mm || seen.has(+mm[1])) return; seen.add(+mm[1]);
+      let tk = mm[2].split(' ').map(x => /^[–-]$/.test(x) ? '–' : x), q = i + 1;
+      while (m.poHead.length && tk.length < m.poHead.length && reg[q] && !/^CO\s*\d/i.test(reg[q]) && reg[q].length < 40 && /^[\w–-]+( [\w–-]+)*$/.test(reg[q])) { tk = tk.concat(reg[q].split(' ').map(x => /^[–-]$/.test(x) ? '–' : x)); q++; }
+      m.matrix.push({ co: +mm[1], v: tk });
+    });
+    if (!m.poHead.length && m.matrix.length) { const n = Math.max(...m.matrix.map(r => r.v.length)); m.poHead = n === 15 ? [...Array.from({ length: 12 }, (_, i) => 'PO' + (i + 1)), 'PSO1', 'PSO2', 'PSO3'] : Array.from({ length: n }, (_, i) => 'PO' + (i + 1)); }
+    m.matrix.forEach(r => { r.v = r.v.slice(0, m.poHead.length); while (r.v.length < m.poHead.length) r.v.push('–'); });
+  }
+  return m;
+}
+/* the SOP syllabus page(s) */
+function cfSylPages(c) {
+  const m = c.syl; if (!m) return [];
+  const prog = m.prog || c.className || (c.tt && String(c.tt.classLine || '').replace(/^Class\s*:\s*/i, '').split('/')[0].trim()) || c.department;
+  const frame = (inner, i) => { const src = letterheadSrc(); return cfBox('<div class="syf"><div class="syh">' + (src ? '<img src="' + src + '" height="46" alt="">' : '<span></span>') + '<div class="syt">Rathinam College of Arts and Science (Autonomous) | Regulation ' + esc(m.reg || '2024') + '</div></div><div class="syb">' + inner + '</div><div class="syfoot"><b>' + ((+m.pg0 || 1) + i) + '</b> Page | <b>' + esc(prog) + '</b></div></div>'); };
+  const semLine = m.sem || ('SEMESTER – ' + (c.semester || '') + (m.tag ? ' | ' + m.tag : '')), segs = [];
+  const td = (v, cls = 'ctr') => '<td class="' + cls + '">' + cpBr(v || '') + '</td>';
+  segs.push({ h: '<div style="margin-bottom:5mm"><div class="sybar">' + esc(semLine) + '</div><table class="cpt sy"><colgroup><col style="width:17%"><col style="width:36%"><col style="width:9%"><col style="width:6%"><col style="width:6%"><col style="width:6%"><col style="width:20%"></colgroup><thead><tr><th>Course Code</th><th>Course Title</th><th>Credit</th><th>L</th><th>T</th><th>P</th><th>Type</th></tr></thead><tbody><tr>' + td(m.code) + td(m.title, 'ctr b') + td(m.credit, 'ctr b') + td(m.L) + td(m.T) + td(m.P) + td(m.ctype, 'ctr b') + '</tr></tbody></table></div>' });
+  const lbl = (a, b) => '<tr><td class="lb">' + a + '</td><td>' + cpBr(b || '–') + '</td></tr>';
+  segs.push({ h: '<div style="margin-bottom:5mm"><table class="cpt sy"><colgroup><col style="width:17%"><col></colgroup><tbody>' + lbl('Prerequisites', m.prereq) + lbl('Course Introduction', m.intro) + lbl('Course Focus on', m.focus) + '</tbody></table></div>' });
+  if (m.outcomes.length) segs.push({ h: '<div style="margin-bottom:5mm"><table class="cpt sy"><colgroup><col style="width:12%"><col></colgroup><thead><tr><th colspan="2" class="bar">COURSE OUTCOMES</th></tr></thead><tbody><tr><td colspan="2" class="b">On completion of this course, the students will be able to:</td></tr>' + m.outcomes.map((x, i) => '<tr><td class="lb">CO ' + (i + 1) + '</td><td>' + cpBr(x) + '</td></tr>').join('') + '</tbody></table></div>' });
+  if (m.units.length) segs.push({ cls: 'sy', repeatHead: true, colg: '<colgroup><col style="width:12%"><col></colgroup>', head: '<thead><tr><th colspan="2" class="bar">COURSE CONTENT</th></tr></thead>',
+    rows: m.units.map((u, i) => '<tr><td class="lb">' + esc(u.lab || 'Unit ' + (SY_ROMAN[i + 1] || i + 1)) + '</td><td><div class="syuh"><b>' + esc(u.t) + '</b><b>' + (u.p ? esc(u.p) + ' Periods' : '') + '</b></div><div>' + cpBr(u.x) + '</div></td></tr>').concat(m.total ? ['<tr><td colspan="2" class="syto">Total: ' + esc(m.total) + '</td></tr>'] : []) });
+  const books = [['Text Books', m.textbooks], ['Reference Books', m.references], ['Web Resources', m.web]].filter(x => x[1].length);
+  if (books.length) segs.push({ h: '<div style="margin-top:5mm"><table class="cpt sy"><colgroup><col style="width:17%"><col></colgroup><tbody>' + books.map(([a, arr]) => '<tr><td class="lb">' + a + '</td><td>' + arr.map((x, i) => '<div class="syit"><span>' + (i + 1) + '.</span><span>' + esc(x) + '</span></div>').join('') + '</td></tr>').join('') + '</tbody></table></div>' });
+  if (m.matrix.length) {
+    const po = m.poHead.filter(x => /^PO/i.test(x) && !/^PSO/i.test(x)), pso = m.poHead.filter(x => /^PSO/i.test(x)), letters = m.matrix.some(r => r.v.some(v => /^[HML]$/i.test(v)));
+    segs.push({ brk: true, h: '<div class="sybar c">MAPPING OF COURSE OUTCOMES WITH PROGRAMME OUTCOMES AND PROGRAMME SPECIFIC OUTCOMES</div>' });
+    segs.push({ cls: 'sy sm', repeatHead: true, colg: '<colgroup><col style="width:13%">' + m.poHead.map(() => '<col>').join('') + '</colgroup>',
+      head: '<thead><tr><th rowspan="2">Course Outcome</th><th colspan="' + (po.length || m.poHead.length) + '">Programme Outcomes</th>' + (pso.length ? '<th colspan="' + pso.length + '">PSOs</th>' : '') + '</tr><tr>' + m.poHead.map(x => '<th>' + esc(x) + '</th>').join('') + '</tr></thead>',
+      rows: m.matrix.map(r => '<tr><td class="ctr b">CO ' + r.co + '</td>' + r.v.map(v => '<td class="ctr">' + esc(v) + '</td>').join('') + '</tr>').concat(['<tr><td colspan="' + (m.poHead.length + 1) + '" class="ctr"><i>' + (letters ? 'H – High, M – Medium, L – Low correlation' : '3 – Strong correlation, 2 – Moderate correlation, 1 – Less correlation, ‘–’ – No correlation') + '</i></td></tr>']) });
+    segs.push({ h: '<div class="syi">L – Lecture | T – Tutorial | P – Practical | C – Credit</div>' });
+  }
+  return cfFlow(segs, frame);
+}
+const cfSylList = (a, n) => (Array.isArray(a) ? a : []).join('\n');
+function cfSylSet(c, k, v) {
+  const m = c.syl; if (!m) return;
+  const lines = v.split('\n').map(x => x.trim()).filter(Boolean);
+  if (k === 'outcomes') m.outcomes = lines.map(x => x.replace(/^CO\s*\d+\s*[:.\-–]?\s*/i, ''));
+  else if (k === 'units') m.units = lines.map(l => { const p = l.split('|').map(x => x.trim()); return { t: p[0] || '', p: (p[1] || '').replace(/\D/g, ''), x: (p.slice(2).join(' | ') || '').replace(/ ⏎ /g, '\n'), lab: '' }; });
+  else if (k === 'textbooks' || k === 'references' || k === 'web') m[k] = lines;
+  else m[k] = v;
+}
+async function cfSylApply(c, k) {
+  const s = state.syl, x = s && s.courses[k]; if (!x) return false;
+  const seg = s.src.lines.slice(x.s0, x.e0 + 1).map(l => l.t);
+  const m = cfSylParse(seg, { heading: x.isHead ? x.title : '', key: x.key, pg0: x.start || 1 });
+  if (!m.title) m.title = x.key || x.title;
+  if (m.units.length + m.outcomes.length >= 2) {
+    c.syl = m; c.files.syllabus = []; s.sel = k; state.cfSel = 'syllabus'; state.cfFile = 0; state.cfPg = 0; cfRefresh(); cfPrev(true);
+    toast('Syllabus of “' + m.title + '” written in the SOP format — ' + m.outcomes.length + ' outcomes, ' + m.units.length + ' units' + (m.matrix.length ? ', CO–PO mapping' : '') + '. Check it below.'); return true;
+  }
+  if (s.src.kind === 'pdf' && s.file && x.start) {                    /* the content could not be read: keep the original pages, in the SOP page */
+    const nums = []; for (let n = x.start; n <= Math.min(x.end || x.start, x.start + 5); n++) nums.push(n);
+    const pages = await cfPdfPickImgs(s.file, nums), e = { id: Store.uid('f'), name: s.file.name, kind: 'img', size: s.file.size, pages, title: 'Syllabus – ' + x.title };
+    c.syl = null; c.files.syllabus = [e]; s.sel = k; state.cfSel = 'syllabus'; cfRefresh(); cfPrev(true);
+    toast('The content of “' + x.title + '” could not be read, so its original pages were added instead', 'err'); return true;
+  }
+  toast('Could not read the content of “' + x.title + '” — fill it in below', 'err'); return false;
+}
 async function cfPdfPickImgs(file, nums) {
   const lib = await cfLoadPdfJs(), pdf = await lib.getDocument({ data: await file.arrayBuffer() }).promise, out = [];
   for (const n of nums) {
@@ -1396,29 +1550,26 @@ async function cfPdfPickImgs(file, nums) {
   }
   return out;
 }
-async function cfSylApply(c, k) {
-  const s = state.syl; if (!s || !s.courses[k]) return false;
-  const x = s.courses[k], nums = []; for (let n = x.start; n <= x.end; n++) nums.push(n);
-  toast('Adding “' + x.title + '” (pages ' + x.start + (x.end > x.start ? '–' + x.end : '') + ') in the SOP format…');
-  const pages = await cfPdfPickImgs(s.file, nums);
-  const e = { id: Store.uid('f'), name: s.file.name, kind: 'img', size: s.file.size, pages, title: 'Syllabus – ' + x.title + (x.prog || x.sem ? ' (' + [x.prog, x.sem.replace(/\s*\|.*$/, '')].filter(Boolean).join(', ') + ')' : '') };
-  const others = (c.files.syllabus || []).filter(() => false);
-  if (cfTotalSize(c) - (c.files.syllabus || []).reduce((a, f) => a + cfAfSize(f), 0) + cfAfSize(e) > CF_MAX_TOTAL) { toast('The course file is full — remove a file first', 'err'); return false; }
-  c.files.syllabus = [e, ...others]; s.sel = k; state.cfSel = 'syllabus'; state.cfFile = 0; state.cfPg = 0; cfRefresh(); cfPrev(true);
-  toast('Syllabus of “' + x.title + '” added: pages ' + x.start + (x.end > x.start ? '–' + x.end : '') + ' of ' + s.total); return true;
-}
 function cfSylHTML(c) {
-  const s = state.syl, e = (c.files.syllabus || [])[0];
-  const up = '<label class="btn sm primary" style="cursor:pointer">' + icon('upload') + ' ' + (e ? 'Add another syllabus file' : 'Add Syllabus (PDF — the whole book) → my subject') + '<input type="file" accept=".pdf,application/pdf" hidden data-change="cf-syl"></label>';
+  const s = state.syl, m = c.syl, e = (c.files.syllabus || [])[0];
+  const up = '<label class="btn sm primary" style="cursor:pointer">' + icon('upload') + ' ' + (m || e ? 'Add another syllabus file' : 'Add Syllabus (PDF / Word — the whole book) → SOP format') + '<input type="file" accept=".pdf,.docx,application/pdf" hidden data-change="cf-syl"></label>';
   let pick = '';
   if (s) {
     const sc = s.courses.map((x, i) => [i, cfSylScore(x, c)]), good = sc.filter(([, v]) => v >= 2).sort((a, b) => b[1] - a[1]).map(([i]) => i), rest = s.courses.map((_, i) => i).filter(i => !good.includes(i));
-    const opt = i => { const x = s.courses[i]; return '<option value="' + i + '" ' + (i === s.sel ? 'selected' : '') + '>' + esc(x.title) + (x.prog ? ' · ' + esc(x.prog.slice(0, 40)) : '') + (x.sem ? ' · ' + esc(x.sem.replace(/\s*\|.*$/, '')) : '') + ' · p.' + x.start + (x.end > x.start ? '–' + x.end : '') + '</option>'; };
-    pick = '<div class="field"><label>Course in this syllabus (' + s.courses.length + ' courses in ' + s.total + ' pages)</label><select class="mom-input" data-change="cf-syl-pick"><option value="">— Select —</option>' + (good.length ? '<optgroup label="Matching your subject">' + good.map(opt).join('') + '</optgroup>' : '') + '<optgroup label="All courses">' + rest.map(opt).join('') + '</optgroup></select></div>';
+    const opt = i => { const x = s.courses[i]; return '<option value="' + i + '" ' + (i === s.sel ? 'selected' : '') + '>' + esc(x.title) + (x.prog ? ' · ' + esc(x.prog.slice(0, 40)) : '') + (x.sem ? ' · ' + esc(x.sem.replace(/\s*\|.*$/, '')) : '') + (x.start ? ' · p.' + x.start + (x.end > x.start ? '–' + x.end : '') : '') + '</option>'; };
+    pick = '<div class="field"><label>Course in this syllabus (' + s.courses.length + ' courses' + (s.total ? ' in ' + s.total + ' pages' : '') + ')</label><select class="mom-input" data-change="cf-syl-pick"><option value="">— Select —</option>' + (good.length ? '<optgroup label="Matching your subject">' + good.map(opt).join('') + '</optgroup>' : '') + '<optgroup label="All courses">' + rest.map(opt).join('') + '</optgroup></select></div>';
   }
-  return '<div class="cf-books"><div class="muted small">Add the whole syllabus file (any size). Only this subject\'s pages are picked out by the Subject Name / Code above, and placed in the SOP format.</div>'
-    + (e ? '<div class="cf-file">' + icon('file') + '<input class="mom-input" style="flex:1;min-width:0;padding:5px 8px" data-af-title="syllabus|0" value="' + esc(e.title || '') + '"><span class="muted small">' + (e.pages || []).length + ' page' + ((e.pages || []).length === 1 ? '' : 's') + '</span><button class="act del" data-action="cf-af-del" data-sec="syllabus" data-i="0" title="Remove">' + icon('trash') + '</button></div>' : '')
-    + pick + '<div class="btn-group">' + up + '<button class="btn sm" data-action="cf-af-word" data-sec="syllabus">' + icon('download') + ' Word</button><button class="btn sm" data-action="cf-af-print" data-sec="syllabus">' + icon('printer') + ' Print / PDF</button></div></div>';
+  const f = (k, l, w) => '<div class="field"' + (w ? ' style="grid-column:span ' + w + '"' : '') + '><label>' + l + '</label><input class="mom-input" data-sy="' + k + '" value="' + esc(m[k] || '') + '"></div>';
+  const ta = (k, l, rows, v) => '<div class="field"><label>' + l + '</label><textarea class="mom-input" rows="' + rows + '" data-sy="' + k + '">' + esc(v) + '</textarea></div>';
+  const edit = m ? '<details class="cf-cpd"><summary>Check / correct the syllabus content</summary><div class="cf-ttc">' + f('sem', 'Semester line', 2) + f('code', 'Course Code') + f('title', 'Course Title', 2) + f('credit', 'Credit') + f('L', 'L') + f('T', 'T') + f('P', 'P') + f('ctype', 'Type') + f('prog', 'Programme (page footer)', 2) + '</div>'
+    + ta('prereq', 'Prerequisites', 1, m.prereq) + ta('intro', 'Course Introduction', 3, m.intro) + ta('focus', 'Course Focus on', 1, m.focus)
+    + ta('outcomes', 'Course Outcomes (one per line)', 5, cfSylList(m.outcomes)) + ta('units', 'Course Content — one unit per line: Title | Periods | Topics', 8, m.units.map(u => [u.t, u.p, String(u.x || '').replace(/\n/g, ' ⏎ ')].join(' | ')).join('\n')) + f('total', 'Total periods')
+    + ta('textbooks', 'Text Books (one per line)', 2, cfSylList(m.textbooks)) + ta('references', 'Reference Books (one per line)', 3, cfSylList(m.references)) + ta('web', 'Web Resources (one per line)', 2, cfSylList(m.web))
+    + '<div class="muted small">The CO–PO mapping table is taken as read from the file.</div></details>' : '';
+  return '<div class="cf-books"><div class="muted small">Add the syllabus file (a PDF or Word file, any layout, the whole book is fine). This subject\'s course is picked out by the Subject Name / Code above and written again in the SOP syllabus format.</div>'
+    + (m ? '<div class="cf-chk"><span class="badge b-green">' + icon('check') + ' ' + esc(m.title) + '</span><span class="badge b-blue">' + m.outcomes.length + ' outcomes · ' + m.units.length + ' units' + (m.matrix.length ? ' · CO–PO mapping' : '') + '</span></div>' : '')
+    + (e ? '<div class="cf-file">' + icon('file') + '<input class="mom-input" style="flex:1;min-width:0;padding:5px 8px" data-af-title="syllabus|0" value="' + esc(e.title || '') + '"><span class="muted small">' + (e.pages || []).length + ' page(s) · original pages</span><button class="act del" data-action="cf-af-del" data-sec="syllabus" data-i="0" title="Remove">' + icon('trash') + '</button></div>' : '')
+    + pick + edit + '<div class="btn-group">' + up + (m ? '<button class="btn sm danger" data-action="cf-syl-del">' + icon('trash') + ' Remove</button>' : '') + '<button class="btn sm" data-action="cf-af-word" data-sec="syllabus">' + icon('download') + ' Word</button><button class="btn sm" data-action="cf-af-print" data-sec="syllabus">' + icon('printer') + ' Print / PDF</button></div></div>';
 }
 document.addEventListener('change', async ev => {
   const t = ev.target, c = state.cf;
@@ -1428,9 +1579,9 @@ document.addEventListener('change', async ev => {
   const f = t.files[0]; t.value = '';
   try {
     toast('Reading the syllabus “' + f.name + '” (' + fmtSize(f.size) + ')…');
-    const idx = await cfSyllabusIndex(f);
-    if (!idx.courses.length) throw new Error('no course pages found — a syllabus page needs the course table and “COURSE OUTCOMES”');
-    state.syl = { file: f, courses: idx.courses, total: idx.total, sel: -1 };
+    const src = await cfSylSource(f), idx = cfSyllabusIndex(src);
+    if (!idx.courses.length) throw new Error('no course found — each course needs its table heading (Course Code / Course Title or Subject / Subject Title / Credit) and “Course Outcome”');
+    state.syl = { src, file: f, courses: idx.courses, total: idx.total, sel: -1 };
     const k = cfSylMatch(idx.courses, c);
     if (k < 0) { state.cfSel = 'syllabus'; cfRefresh(); cfPrev(true); return toast('“' + (c.name || c.code || 'This subject') + '” was not found among the ' + idx.courses.length + ' courses — pick it from the list', 'err'); }
     await cfSylApply(c, k);
@@ -1503,6 +1654,7 @@ const CourseFileActions = {
   'cf-cp-print': async () => { const c = await cfCpCheckUi(); if (c) cfPrintHTML(cfCpPages(c).join(''), cfFileName(c) + '_CoursePlan'); },
   'cf-cp-word': async () => { const c = await cfCpCheckUi(); if (c) { downloadBlob(cfMhtml(cfCpPages(c).join(''), 'Course Plan'), cfFileName(c) + '_CoursePlan.doc'); toast('Word document downloaded'); } },
   'cf-cp-del': () => { const c = state.cf; c.cp = null; /* the stored PDF is removed when the course file is saved */ c.files.courseplan = []; state.cpPlans = null; cfRefresh(); cfPrev(true); },
+  'cf-syl-del': () => { const c = state.cf; c.syl = null; c.files.syllabus = []; cfRefresh(); cfPrev(true); },
   'cf-af-del': el => { state.cf.files[el.dataset.sec || 'addfile'].splice(+el.dataset.i, 1); cfRefresh(); cfPrev(true); },
   'cf-af-print': el => { const s = el.dataset.sec || 'addfile', c = cfAfCheck(s); if (c) cfPrintHTML(cfAfPages(c, s).join(''), cfFileName(c) + (s === 'prevqp' ? '_PreviousYearQP' : s === 'tbook' ? '_TextBook' : s === 'syllabus' ? '_Syllabus' : '_Files')); },
   'cf-af-word': el => { const s = el.dataset.sec || 'addfile', c = cfAfCheck(s); if (c) { downloadBlob(cfMhtml(cfAfPages(c, s).join(''), 'Files'), cfFileName(c) + (s === 'prevqp' ? '_PreviousYearQP' : s === 'tbook' ? '_TextBook' : s === 'syllabus' ? '_Syllabus' : '_Files') + '.doc'); toast('Word document downloaded'); } },
