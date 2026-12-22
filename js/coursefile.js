@@ -1132,8 +1132,9 @@ function cfCtxFor(c) {
 function cfListHTML(school, dept, head, can) {
   const list = cfFor(school, dept);
   const btn = can ? `<button class="btn primary" data-action="cf-create" data-s="${school.id}" data-d="${dept.id}">${icon('plus')} New Subject</button>` : '';
+  const refresh = `<button class="btn" data-action="cloud-refresh" title="Load what other users saved">↻ Refresh</button>`;
   const tot = CF_SECTIONS.length;
-  return `${head}<div class="card"><div class="card-head"><h3>${list.length} subject${list.length === 1 ? '' : 's'}</h3>${btn}</div>
+  return `${head}<div class="card"><div class="card-head"><h3>${list.length} subject${list.length === 1 ? '' : 's'}</h3><div class="btn-group">${refresh}${btn}</div></div>
   ${list.length ? `<div class="table-wrap"><table class="tbl"><thead><tr><th>Subject</th><th>Code</th><th>Faculty</th><th>Class · Sem</th><th>Course file</th><th></th></tr></thead><tbody>
     ${list.map(x => { const n = CF_SECTIONS.filter(s => ((x.files || {})[s.id] || []).length || (s.id === 'textbook' && (x.books || []).some(b => b.title && b.title.trim())) || (s.id === 'assignment' && (x.assignments || []).some(a => cfQs(a).length)) || (s.id === 'seminar' && cfQs({ topics: x.seminarTopics }).length) || CF_FIXED[s.id] || (s.id === 'timetable' && x.tt) || (s.id === 'namelist' && x.nlClass) || (s.id === 'courseplan' && x.cp)).length;
       return `<tr><td><div class="title-cell" data-action="cf-open" data-id="${x.id}" style="cursor:pointer">${icon('file')} ${esc(x.name)}</div></td><td>${esc(x.code || '—')}</td><td class="small">${esc(x.faculty || '—')}</td><td class="small">${esc(x.className || '—')} · ${esc(x.semester)}</td>

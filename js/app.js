@@ -1489,6 +1489,7 @@ const Actions = {
   'rt-del': el => { const st = D().settings, t = st.reportTypes.find(r => r.id === el.dataset.id); if (!t) return; confirmDialog(`Remove the report type “${esc(t.name)}”?`, () => { st.reportTypes = st.reportTypes.filter(r => r.id !== t.id); Store.save(); rerender(); toast('Report type removed'); }); },
   'cloud-push': async el => { el.disabled = true; const ok = await Cloud.push(true); el.disabled = false; if (ok) { toast('All data saved to Supabase'); rerender(); } },
   'cloud-pull': () => confirmDialog('Replace the data in this browser with the data saved in Supabase?', async () => { const ch = await Cloud.pull({ force: true }); toast(ch ? 'Loaded data from Supabase' : (Cloud.error || 'Nothing to load'), ch ? 'ok' : 'err'); rerender(); }),
+  'cloud-refresh': async () => { const ch = await Cloud.refresh(true); rerender(); toast(Cloud.status === 'ok' ? (ch ? 'Updated — new data from other users loaded' : 'Already up to date') : 'Could not reach Supabase: ' + (Cloud.error || 'not connected'), Cloud.status === 'ok' ? undefined : 'err'); },
   'cloud-retry': async () => { await Cloud.pull(); rerender(); toast(Cloud.status === 'ok' ? 'Connected to Supabase' : Cloud.status === 'off' ? 'Supabase is not set up in .env yet' : Cloud.error, Cloud.status === 'ok' ? 'ok' : 'err'); },
   'ai-key-save': () => {
     const k = formValues($('#aiForm')).key.replace(/\s+/g, '');
@@ -1572,5 +1573,11 @@ window.addEventListener('hashchange', route);
 /* Boot */
 Store.load();
 route();
+/* data other people saved arrives while this page is open: redraw — unless the user is typing or editing a document */
+Cloud.onRemote = () => {
+  if (!Session.get() || typeof rerender !== 'function') return;
+  const ae = document.activeElement, typing = ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName);
+  if (!typing && !/^#\/(coursefile|event|mom)/.test(location.hash)) rerender();
+};
 if (Session.get()) Cloud.pull().then(changed => { if (changed) rerender(); });
 aiCheckServer().then(ok => { if (ok && Session.get() && /^#\/(mom|event|settings)/.test(location.hash)) rerender(); });

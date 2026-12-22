@@ -480,20 +480,41 @@ const Auth = {
   clear() { localStorage.removeItem(TOKEN_KEY); },
 };
 
-/* ---------- Cloud sync (Supabase, through the local server's /api/db) ----------
-   Each top-level section (sops, moms, users, settings ...) is one row.
-   Only sections that changed are uploaded. Works only when the portal is
-   opened through the server (npm start / Start Portal.bat), not file://. */
-const DIRTY_KEY = 'iqac_portal_dirty';
+/* ---------- Cloud sync (Supabase, through the server's /api/db) ----------
+   Every top-level section (sops, moms, courseFiles, settings, cfm_<id> …) is one row. Many people use the portal at the same time, so:
+   - each browser remembers what the cloud looked like when it last synced (BASE) and when each row last changed (SEEN)
+   - lists of records (course files, events, MoMs, classes) are merged record by record — one person's save never wipes another's
+   - the cloud is checked every 30 s (and when the tab is opened again); only the rows that changed are downloaded
+   Works only when the portal is opened through the server (npm start / Start Portal.bat / the Vercel site), not file://. */
+const DIRTY_KEY = 'iqac_portal_dirty', BASE_KEY = 'iqac_sync_base_v1', SEEN_KEY = 'iqac_sync_seen_v1';
+const COLL_KEYS = ['courseFiles', 'events', 'moms', 'classes'];
+const canon = v => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x)) ? Object.keys(x).sort().reduce((o, key) => (o[key] = x[key], o), {}) : x);   // same text whatever the key order
+const hash32 = s => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36) + '.' + s.length.toString(36); };
+const isColl = (k, v) => COLL_KEYS.includes(k) && Array.isArray(v) && v.every(x => x && typeof x === 'object' && x.id != null);
+const baseOf = (k, v) => ({ h: hash32(canon(v)), r: isColl(k, v) ? Object.fromEntries(v.map(r => [r.id, hash32(canon(r))])) : undefined });
+/* three-way merge of a list of records: base = hash of each record when this browser last synced */
+function mergeColl(local, cloud, base, dirty) {
+  const L = new Set(local.map(r => r.id)), C = new Map(cloud.map(r => [r.id, r])), out = [];
+  local.forEach(l => {
+    const c = C.get(l.id), b = base ? base[l.id] : undefined, hl = hash32(canon(l));
+    if (!c) { if (b === undefined || hl !== b) out.push(l); }                         /* new here, or edited here after it was deleted there → keep */
+    else { const hc = hash32(canon(c)); out.push(hl === hc ? l : b === undefined ? (dirty ? l : c) : hl === b ? c : l); }   /* changed there only → theirs; changed here → mine */
+  });
+  cloud.forEach(c => { if (L.has(c.id)) return; const b = base ? base[c.id] : undefined; if (b === undefined || hash32(canon(c)) !== b) out.push(c); });   /* new there → keep; deleted here → stays deleted */
+  return out;
+}
 const Cloud = {
   status: 'off',            // off | connecting | ok | error
-  error: '', lastSync: null, synced: {}, timer: null, busy: false, again: false,
+  error: '', lastSync: null, synced: {}, timer: null, busy: false, again: false, refreshing: false, poller: null, onRemote: null,
+  base: (() => { try { return JSON.parse(localStorage.getItem(BASE_KEY)) || {}; } catch { return {}; } })(),
+  seen: (() => { try { return JSON.parse(localStorage.getItem(SEEN_KEY)) || {}; } catch { return {}; } })(),
+  saveMeta() { try { localStorage.setItem(BASE_KEY, JSON.stringify(this.base)); localStorage.setItem(SEEN_KEY, JSON.stringify(this.seen)); } catch { /* storage full */ } },
   available() { return location.protocol === 'http:' || location.protocol === 'https:'; },
   label() {
     return { off: 'Not connected', connecting: 'Connecting…', ok: 'Connected', error: 'Error' }[this.status];
   },
-  async api(method, body) {
-    const r = await fetch('/api/db/data', { method, headers: { 'Content-Type': 'application/json', ...Auth.headers() }, body: body ? JSON.stringify(body) : undefined });
+  async api(method, body, query = '') {
+    const r = await fetch('/api/db/data' + query, { method, headers: { 'Content-Type': 'application/json', ...Auth.headers() }, body: body ? JSON.stringify(body) : undefined });
     let j = null; try { j = await r.json(); } catch { /* not JSON */ }
     if (!j) throw new Error('Server did not answer (HTTP ' + r.status + '). Start the portal with npm start.');
     if (j.auth && r.status === 401) { Auth.clear(); Session.clear(); if (typeof route === 'function') { location.hash = '#/login'; route(); } }
@@ -503,21 +524,71 @@ const Cloud = {
     this.status = st; this.error = err;
     document.querySelectorAll('[data-cloud-status]').forEach(el => { el.textContent = this.label() + (err ? ' — ' + err : ''); el.className = 'badge ' + (st === 'ok' ? 'b-green' : st === 'error' ? 'b-red' : 'b-amber'); });
   },
-  snapshot() { const o = {}; for (const k of Object.keys(Store.data)) o[k] = JSON.stringify(Store.data[k]); return o; },
-  /* Load from Supabase. Returns true if local data was replaced. */
+  snapshot() { const o = {}; for (const k of Object.keys(Store.data)) o[k] = canon(Store.data[k]); return o; },
+  /* rows by name; big rows (media) one at a time so no single answer gets near the 4.5 MB limit */
+  async fetchKeys(keys) {
+    const out = {}, big = keys.filter(k => /^(cfm_|evm_)/.test(k)), small = keys.filter(k => !big.includes(k)), groups = [...(small.length ? [small] : []), ...big.map(k => [k])];
+    for (const g of groups) { const j = await this.api('GET', null, '?keys=' + g.join(',')); if (!j.ok) throw new Error(j.error); Object.assign(out, j.data || {}); }
+    return out;
+  },
+  /* Check the cloud: download only the rows that changed, merge them into this browser. Returns true if this browser's data changed. */
+  async refresh(first = false) {
+    if (!this.available() || !Store.data || this.refreshing) return false;
+    if (this.busy) { this.again = true; return false; }
+    this.refreshing = true; let needPush = false, pushAll = false;
+    try {
+      if (first || this.status !== 'ok') this.setStatus('connecting');
+      const m = await this.api('GET', null, '?meta=1');
+      if (!m.configured) { this.setStatus('off'); return false; }
+      if (!m.ok) throw new Error(m.error);
+      const meta = m.meta || {}, keys = Object.keys(meta);
+      if (!keys.length) { this.setStatus('ok'); needPush = true; pushAll = true; return false; }          /* empty cloud: upload this browser's data (below) */
+      const dirty = localStorage.getItem(DIRTY_KEY) === '1';
+      const want = keys.filter(k => Date.parse(meta[k]) !== this.seen[k] || Store.data[k] === undefined);
+      let changed = false;
+      if (want.length) {
+        const got = await this.fetchKeys(want);
+        want.forEach(k => {
+          const c = got[k], l = Store.data[k], b = this.base[k]; let val;
+          if (c === undefined) return;
+          if (isColl(k, c) && (l === undefined || isColl(k, l))) val = mergeColl(l || [], c, b && b.r, dirty);
+          else if (l === undefined) val = c;
+          else if (!b) val = dirty ? l : c;                                                   /* first time this browser sees the row */
+          else val = hash32(canon(l)) === b.h ? c : l;                                        /* I did not touch it → theirs; I changed it → mine */
+          if (canon(val) !== canon(l)) { Store.data[k] = val; changed = true; }
+          if (canon(val) !== canon(c)) needPush = true;                                       /* I have something the cloud lacks */
+          this.base[k] = baseOf(k, c); this.seen[k] = Date.parse(meta[k]); this.synced[k] = canon(c);
+        });
+        if (changed) { Store.normalize(); Store.save(true); }
+      }
+      keys.forEach(k => { if (this.synced[k] === undefined && this.base[k] && Store.data[k] !== undefined && hash32(canon(Store.data[k])) === this.base[k].h) this.synced[k] = canon(Store.data[k]); });
+      this.lastSync = new Date().toISOString(); this.saveMeta(); this.setStatus('ok');
+      if (dirty) needPush = true;
+      return changed;
+    } catch (e) { this.setStatus('error', e.message); return false; }
+    finally { this.refreshing = false; if (needPush) this.push(pushAll); }
+  },
+  startPolling() {
+    if (this.poller) return;
+    const tick = () => { if (document.visibilityState === 'visible' && typeof Session !== 'undefined' && Session.get()) this.refresh().then(ch => { if (ch && this.onRemote) this.onRemote(); }); };
+    this.poller = setInterval(tick, 30000);
+    document.addEventListener('visibilitychange', tick); window.addEventListener('focus', tick);
+  },
+  /* Load from Supabase. Returns true if local data changed. force = replace everything in this browser. */
   async pull({ force = false } = {}) {
     if (!this.available()) return false;
+    if (!force) { const ch = await this.refresh(true); this.startPolling(); return ch; }
     this.setStatus('connecting');
     try {
-      const j = await this.api('GET');
-      if (!j.configured) { this.setStatus('off'); return false; }
-      if (!j.ok) throw new Error(j.error);
-      const dirty = localStorage.getItem(DIRTY_KEY) === '1';
-      if (!j.data || (dirty && !force)) {          // empty cloud, or unsent local edits: upload local
-        this.setStatus('ok'); await this.push(true); return false;
-      }
-      Store.data = j.data; Store.normalize(); Store.save(true);
-      this.synced = this.snapshot(); this.lastSync = j.updated; localStorage.removeItem(DIRTY_KEY);
+      const m = await this.api('GET', null, '?meta=1');
+      if (!m.configured) { this.setStatus('off'); return false; }
+      if (!m.ok) throw new Error(m.error);
+      const meta = m.meta || {}, keys = Object.keys(meta);
+      if (!keys.length) { this.setStatus('ok'); await this.push(true); return false; }
+      Store.data = await this.fetchKeys(keys); Store.normalize(); Store.save(true);
+      this.base = {}; this.seen = {}; this.synced = {};
+      keys.forEach(k => { this.base[k] = baseOf(k, Store.data[k]); this.seen[k] = Date.parse(meta[k]); });
+      this.synced = this.snapshot(); this.lastSync = new Date().toISOString(); this.saveMeta(); localStorage.removeItem(DIRTY_KEY);
       this.setStatus('ok'); return true;
     } catch (e) { this.setStatus('error', e.message); return false; }
   },
@@ -528,19 +599,26 @@ const Cloud = {
   },
   async push(all = false) {
     if (!this.available() || !Store.data) return false;
-    if (this.busy) { this.again = true; return false; }
+    if (this.busy || this.refreshing) { this.again = true; return false; }
     clearTimeout(this.timer); this.timer = null;
-    const snap = this.snapshot(), parts = {};
-    for (const k of Object.keys(snap)) if (all || snap[k] !== this.synced[k]) parts[k] = Store.data[k];
-    if (!Object.keys(parts).length) { localStorage.removeItem(DIRTY_KEY); return true; }
-    this.busy = true;
+    this.busy = true; let merged = false;
     try {
+      let snap = this.snapshot(); const parts = {};
+      for (const k of Object.keys(snap)) if (all || snap[k] !== this.synced[k]) parts[k] = true;
+      if (!Object.keys(parts).length) { localStorage.removeItem(DIRTY_KEY); return true; }
+      /* lists of records: first merge in whatever other people saved since this browser last looked */
+      const colls = Object.keys(parts).filter(k => isColl(k, Store.data[k]));
+      if (colls.length) {
+        const j0 = await this.api('GET', null, '?keys=' + colls.join(','));
+        if (j0.configured && j0.ok) colls.forEach(k => { const c = (j0.data || {})[k]; if (isColl(k, c)) { const mg = mergeColl(Store.data[k], c, this.base[k] && this.base[k].r, true); if (canon(mg) !== canon(Store.data[k])) { Store.data[k] = mg; merged = true; } } });
+        snap = this.snapshot();
+      }
       /* Vercel accepts about 4.5 MB per request: send the sections in batches of up to ~3 MB */
       const batches = []; let cur = {}, size = 0;
       for (const k of Object.keys(parts)) {
         const n = snap[k].length;
         if (size && size + n > 3e6) { batches.push(cur); cur = {}; size = 0; }
-        cur[k] = parts[k]; size += n;
+        cur[k] = Store.data[k]; size += n;
       }
       batches.push(cur);
       let j = null;
@@ -548,9 +626,10 @@ const Cloud = {
         j = await this.api('PUT', b);
         if (!j.configured) { this.setStatus('off'); return false; }
         if (!j.ok) throw new Error(j.error);
-        for (const k of Object.keys(b)) this.synced[k] = snap[k];
+        for (const k of Object.keys(b)) { this.synced[k] = snap[k]; this.base[k] = baseOf(k, b[k]); this.seen[k] = Date.parse(j.updated); }
       }
-      this.lastSync = j.updated; localStorage.removeItem(DIRTY_KEY); this.setStatus('ok');
+      if (merged) Store.save(true);
+      this.lastSync = j.updated; this.saveMeta(); localStorage.removeItem(DIRTY_KEY); this.setStatus('ok');
       return true;
     } catch (e) {
       const first = this.status !== 'error'; this.setStatus('error', e.message);
@@ -558,6 +637,7 @@ const Cloud = {
       return false;
     } finally {
       this.busy = false;
+      if (merged && this.onRemote) this.onRemote();
       if (this.again) { this.again = false; this.push(); }
     }
   },
