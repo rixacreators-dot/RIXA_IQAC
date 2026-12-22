@@ -649,7 +649,7 @@ function cfParseTT(items) {
     const hdrX = re => { const h = items.find(i => i.y < ab.y + 16 && i.y > ab.y - 16 && re.test(i.s)); return h ? h.x : null; };
     const fX = hdrX(/^Faculty/i), vX = hdrX(/^Venue/i), cX = hdrX(/^(Course Code|Course)$/i), lA = anchors.L;
     const body = items.filter(i => i.y < subY - 4 && (!sig || i.y > sig.y + 6));
-    const rowYs = lA == null ? [] : body.filter(i => /^\d+$/.test(i.s) && Math.abs(i.x + i.w / 2 - lA) < 10).map(i => i.y).sort((a, b) => b - a);
+    const rowYs = []; { const nums = body.filter(i => /^\d+$/.test(i.s) && ((lA != null && Math.abs(i.x + i.w / 2 - lA) < 10) || (anchors.TH != null && Math.abs(i.x + i.w / 2 - anchors.TH) < 10))).map(i => i.y).sort((a, b) => b - a); nums.forEach(y => { if (!rowYs.length || rowYs[rowYs.length - 1] - y > 6) rowYs.push(y); }); }
     let done = false;
     if (rowYs.length && fX != null && vX != null && cX != null) {
       const gap = rowYs.length > 1 ? Math.min(...rowYs.slice(1).map((y, k) => rowYs[k] - y)) : 20, maxd = Math.max(8, gap * 0.62), rows = rowYs.map(y => ({ y, items: [] }));
@@ -667,7 +667,7 @@ function cfParseTT(items) {
           else ti.push(i);
         });
         cr.abbr = byPos(ai.sort((p, q) => p.x - q.x)); cr.title = byPos(ti); cr.faculty = byPos(fa); cr.venue = byPos(ve);
-        if (cr.abbr && cr.code) courses.push(cr);
+        if (cr.abbr && (cr.code || cr.title)) courses.push(cr);
       });
       done = courses.length > 0;
     }
@@ -692,7 +692,7 @@ function cfParseTT(items) {
   const top = cfTtLines(items.filter(i => i.y > y0 + 30)).map(l => l.text);
   const dep = top.find(l => /^department\b/i.test(l)) || top.find(l => /department|school|faculty of/i.test(l)) || top[0] || '';
   const ayRaw = top.find(l => /AY\b|20\d\d\s*[–-]\s*20\d\d|semester/i.test(l)) || '';
-  const yrs = ayRaw.match(/(20\d\d)\s*[–-]\s*(20\d\d)/), sem = ayRaw.match(/\b(Even|Odd)\b/i);
+  const yrs = ayRaw.match(/(20\d\d)\s*[–-]\s*(20\d\d)/), sem = ayRaw.match(/20\d\d\s*\/\s*(Even|Odd)\b/i) || ayRaw.match(/\b(Even|Odd)\b(?!\s*\))/i);
   const clsRaw = top.find(l => /^class\s*[(:]/i.test(l)) || top.find(l => /^class\b/i.test(l)) || '';
   const cm = clsRaw.match(/^Class\s*\([^)]*\)\s*:\s*(.*?)(?:\s*Class Tutor.*)?$/i);
   return {
