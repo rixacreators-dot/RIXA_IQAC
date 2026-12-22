@@ -45,7 +45,7 @@ async function cfUploadBig(file) {
   if (!r.ok) { let m = ''; try { m = (await r.json()).message || ''; } catch { /* ignore */ } throw new Error(m || 'Upload failed (HTTP ' + r.status + ')'); }
   return j.path;
 }
-function cfPaths(c) { const out = []; CF_SECTIONS.forEach(x => ((c && c.files && c.files[x.id]) || []).forEach(f => { if (f.path) out.push(f.path); })); return out; }
+function cfPaths(c) { const out = []; CF_SECTIONS.forEach(x => ((c && c.files && c.files[x.id]) || []).forEach(f => { if (f.path) out.push(f.path); })); if (c && c.cp && c.cp.path) out.push(c.cp.path); return out; }
 function cfDropStored(paths) { if (paths.length && cfBig()) cfFilesApi({ op: 'del', paths }).catch(() => {}); }
 function cfMediaKey(id) { return 'cfm_' + id; }
 function cfFor(school, dept) { return (D().courseFiles || []).filter(c => c.school === school.name && c.department === dept.name); }
@@ -233,6 +233,10 @@ function cfSheets(c) {
 function cfPvBody(c) {
   const sec = cfSel(), hasFile = (c.files[sec] || []).length;
   if (sec === 'addfile') { const p = cfAfPages(c); return p.length ? `<div id="cfPvSheets">${p.join('')}</div><div id="cfPvTop"></div>` : cfEmpty('No file yet', 'Click “Add File” and choose a PDF, image or Word file — it shows here in the SOP format.'); }
+  if (sec === 'courseplan' && c.cp && c.cp.path && !cpImgCache[c.cp.path]) {
+    if (!cpLoading[c.cp.path]) { cpLoading[c.cp.path] = 'loading'; cfCpEnsure(c).then(() => { delete cpLoading[c.cp.path]; cfPrev(true); }).catch(e => { cpLoading[c.cp.path] = 'Could not load the PDF: ' + e.message; cfPrev(true); }); }
+    const msg = cpLoading[c.cp.path]; return cfEmpty(msg === 'loading' ? 'Loading the course plan…' : 'Course plan not available', msg === 'loading' ? 'Fetching the PDF from the cloud and drawing its pages.' : esc(msg));
+  }
   if (sec === 'courseplan') { const p = cfCpPages(c); return p.length ? `<div id="cfPvSheets">${p.join('')}</div><div id="cfPvTop"></div>` : cfEmpty('No course plan yet', 'Upload the course plan (Word or PDF) — it is checked and shown here in the SOP format.'); }
   if (sec === 'namelist') { const p = cfNamePages(c); return p.length ? `<div id="cfPvSheets">${p.join('')}</div><div id="cfPvTop"></div>` : cfEmpty('No name list yet', 'Select the class (or upload the name list) — the Name List shows here in the SOP format.'); }
   if (sec === 'timetable') { const p = cfTtPages(c); return p.length ? `<div id="cfPvSheets">${p.join('')}</div><div id="cfPvTop"></div>` : cfEmpty('No time table yet', 'Upload the department time table (PDF) — this subject\'s hours are picked out and shown here in the SOP format.'); }
@@ -334,13 +338,13 @@ function cfNeed(c) {
   if (!c.code.trim() || !c.name.trim() || !c.faculty.trim()) { toast('Fill the Subject Code, Subject Name and Faculty first', 'err'); return false; }
   return true;
 }
-function cfPrint(c) { if (cfNeed(c)) cfPrintHTML(cfPages(c).join(''), cfFileName(c)); }
+async function cfPrint(c) { if (!cfNeed(c)) return; try { await cfCpEnsure(c); } catch (e) { toast('Could not load the course plan PDF: ' + e.message, 'err'); } cfPrintHTML(cfPages(c).join(''), cfFileName(c)); }
 async function cfEmbed(html) {
   const urls = [...new Set([...html.matchAll(/src="([^"]*assets\/cf\/[^"]+)"/g)].map(m => m[1]))];
   for (const u of urls) { const blob = await (await fetch(u)).blob(), data = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(blob); }); html = html.split(u).join(data); }
   return html;
 }
-async function cfWord(c) { if (!cfNeed(c)) return; try { downloadBlob(cfMhtml(await cfEmbed(cfPages(c).join('')), c.name), cfFileName(c) + '.doc'); toast('Word document downloaded'); } catch (e) { toast('Could not build the Word file: ' + e.message, 'err'); } }
+async function cfWord(c) { if (!cfNeed(c)) return; try { await cfCpEnsure(c); downloadBlob(cfMhtml(await cfEmbed(cfPages(c).join('')), c.name), cfFileName(c) + '.doc'); toast('Word document downloaded'); } catch (e) { toast('Could not build the Word file: ' + e.message, 'err'); } }
 
 /* ---------- editor ---------- */
 function pageCourseFile() {
@@ -1022,9 +1026,17 @@ function cfFlow(segs) {
   });
   next(); return pages.map(p => cpFrame(p));
 }
+/* a PDF course plan of any size is kept in Supabase Storage; its pages are drawn here when the preview / print / Word needs them */
+const cpImgCache = {}, cpLoading = {};
+async function cfCpEnsure(c) {
+  const cp = c && c.cp; if (!cp || cp.mode !== 'pdf' || !cp.path || cpImgCache[cp.path]) return;
+  const j = await cfFilesApi({ op: 'get', path: cp.path }), r = await fetch(j.url);
+  if (!r.ok) throw new Error('could not fetch the PDF (HTTP ' + r.status + ')');
+  cpImgCache[cp.path] = await cfPdfPagesToImages(await r.arrayBuffer());
+}
 function cfCpPages(c) {
   const cp = c.cp; if (!cp) return [];
-  if (cp.mode === 'pdf') return (c.files.courseplan || []).map(f => `<div class="as-page pgbox cf-fixed"><img src="${f.data}" width="700" alt="Course Plan"></div>`);
+  if (cp.mode === 'pdf') return (cp.path ? (cpImgCache[cp.path] || []) : (c.files.courseplan || []).map(f => f.data)).map(d => `<div class="as-page pgbox cf-fixed"><img src="${d}" width="700" alt="Course Plan"></div>`);
   const m = cp.m, kv = cfCpValues(c), seg = [];
   const par = (c.tt && String(c.tt.ayLine || '').match(/\b(Even|Odd)\b/i)) || null;
   const ayHead = m.ayHead || (par ? `Academic Year ${String(c.year || '2026-27')} (${par[1].toUpperCase()} Semester)` : 'Academic Year 2026-27 (ODD / EVEN Semester)');
@@ -1069,12 +1081,12 @@ function cfCpHTML(c) {
   const chk = (cp.check || []).map(([n, ok, d]) => `<span class="badge ${ok ? 'b-green' : 'b-amber'}" title="${esc(d)}">${ok ? '✓' : '✗'} ${esc(n)}${d ? ' · ' + esc(d) : ''}</span>`).join(' ');
   const plans = state.cpPlans && state.cpPlans.plans.length > 1 ? `<div class="field"><label>Course in this file (${state.cpPlans.plans.length} course plans read)</label><select class="mom-input" data-change="cf-cp-plan">${state.cpPlans.plans.map((m, i) => `<option value="${i}" ${i === state.cpPlans.sel ? 'selected' : ''}>${esc(m.kv.code || m.title || 'Course ' + (i + 1))}</option>`).join('')}</select></div>` : '';
   const ed = cp.mode === 'pdf' ? '' : `<details class="cf-cpd"><summary>Edit the course details</summary>${CP_ROWS.map(r => { const v = cfCpValues(c)[r.k] || ''; return `<div class="field"><label>${r.l.replace(/<br>.*/, '')}</label>${v.includes('\n') || v.length > 60 ? `<textarea class="mom-input" rows="${Math.min(8, Math.max(2, v.split('\n').length))}" data-cp="${r.k}">${esc(v)}</textarea>` : `<input class="mom-input" data-cp="${r.k}" value="${esc(v)}">`}</div>`; }).join('')}</details>`;
-  return `<div class="cf-books"><div class="muted small"><b>${esc(cp.name || 'Course Plan')}</b> — ${cp.mode === 'pdf' ? 'PDF in the SOP format, added as it is (' + (c.files.courseplan || []).length + ' pages)' : 'placed in the SOP format'}</div><div class="cf-chk">${chk}</div>${plans}${ed}
+  return `<div class="cf-books"><div class="muted small"><b>${esc(cp.name || 'Course Plan')}</b> — ${cp.mode === 'pdf' ? 'PDF in the SOP format, added as it is (' + (cp.path ? fmtSize(cp.size || 0) + ', kept in the cloud' : (c.files.courseplan || []).length + ' pages') + ')' : 'placed in the SOP format'}</div><div class="cf-chk">${chk}</div>${plans}${ed}
     <div class="btn-group">${up}<button class="btn sm" data-action="cf-cp-word">${icon('download')} Word</button><button class="btn sm" data-action="cf-cp-print">${icon('printer')} Print / PDF</button><button class="btn sm" data-action="cf-cp-del">${icon('trash')} Remove</button></div></div>`;
 }
-function cfCpCheckUi() { const c = state.cf; if (!c.cp || !cfCpPages(c).length) { toast('Upload the Course Plan first', 'err'); return null; } return c; }
-async function cfPdfPagesToImages(file) {
-  const lib = await cfLoadPdfJs(), pdf = await lib.getDocument({ data: await file.arrayBuffer() }).promise, out = [];
+async function cfCpCheckUi() { const c = state.cf; if (!c.cp) { toast('Upload the Course Plan first', 'err'); return null; } try { await cfCpEnsure(c); } catch (e) { toast('Could not load the course plan PDF: ' + e.message, 'err'); return null; } return cfCpPages(c).length ? c : null; }
+async function cfPdfPagesToImages(src) {
+  const lib = await cfLoadPdfJs(), pdf = await lib.getDocument({ data: src.arrayBuffer ? await src.arrayBuffer() : src }).promise, out = [];
   for (let n = 1; n <= pdf.numPages; n++) {
     const pg = await pdf.getPage(n), vp = pg.getViewport({ scale: 1.5 }), cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height;
     const x = cv.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, cv.width, cv.height); await pg.render({ canvasContext: x, viewport: vp }).promise;
@@ -1094,10 +1106,18 @@ document.addEventListener('change', async ev => {
       const txt = (await cfPdfPages(f)).map(items => cfTtLines(items).map(l => l.text).join('\n')).join('\n'), has = re => re.test(txt);
       const check = [['COURSE PLAN heading', has(/COURSE PLAN/)], ['Course details (Programme, Course Code & Name)', has(/Programme/i) && has(/Course Code\s*&\s*Name/i)], ['Course Outcomes', has(/Course Outcomes/i)], ['Section I – Syllabus Coverage', has(/Syllabus Coverage/i)], ['Section II – CO:PO:PSO Mapping', has(/CO\s*:\s*PO\s*:\s*PSO/i)], ['Section III – Assessment Components', has(/Mapping Course with Assessment/i)], ['Section IV – Rubrics', has(/Evaluation Rubrics?|Assessment Rubric/i)]].map(([n, ok]) => [n, ok, '']);
       if (check.filter(x => x[1]).length < 5) { c.cp = null; cfRefresh(); cfPrev(true); return toast('This PDF is not in the SOP Course Plan format (' + check.filter(x => !x[1]).map(x => x[0]).join(', ') + ' not found). Upload the Word (.docx) file so its content can be placed in the SOP format.', 'err'); }
-      const imgs = await cfPdfPagesToImages(f), tot = imgs.reduce((s, d) => s + d.length, 0);
-      if (cfTotalSize(c) - (c.files.courseplan || []).reduce((s, x) => s + (x.data || '').length, 0) + tot > CF_MAX_TOTAL) return toast('This PDF is too large to keep with the course file — upload the Word (.docx) file instead', 'err');
-      c.files.courseplan = imgs.map((d, i) => ({ id: Store.uid('f'), name: `${f.name} – page ${i + 1}`, type: 'image/jpeg', size: Math.round(d.length * .75), data: d }));
-      c.cp = { mode: 'pdf', name: f.name, check }; state.cpPlans = null;
+      if (cfBig()) {
+        if (f.size > CF_MAX_BIG) return toast('This PDF is ' + fmtSize(f.size) + ' — the limit is 50 MB. Compress it, or upload the Word (.docx) file.', 'err');
+        toast('Uploading the course plan (' + fmtSize(f.size) + ')…');
+        const old = c.cp && c.cp.path, path = await cfUploadBig(f); if (old) cfDropStored([old]);
+        c.files.courseplan = []; c.cp = { mode: 'pdf', name: f.name, check, path, size: f.size }; delete cpImgCache[path]; state.cpPlans = null;
+        const imgs = await cfPdfPagesToImages(f); cpImgCache[path] = imgs; check.push(['Pages', true, imgs.length + ' pages']);
+      } else {
+        const imgs = await cfPdfPagesToImages(f), tot = imgs.reduce((s, d) => s + d.length, 0);
+        if (cfTotalSize(c) - (c.files.courseplan || []).reduce((s, x) => s + (x.data || '').length, 0) + tot > CF_MAX_TOTAL) return toast('This PDF is too large to keep without the cloud. Open the portal on the live site (connected to Supabase), or upload the Word (.docx) file.', 'err');
+        c.files.courseplan = imgs.map((d, i) => ({ id: Store.uid('f'), name: `${f.name} – page ${i + 1}`, type: 'image/jpeg', size: Math.round(d.length * .75), data: d }));
+        c.cp = { mode: 'pdf', name: f.name, check }; state.cpPlans = null;
+      }
     } else {
       const plans = cfCpPlans(cfDocxBlocks(await cfDocxXml(f))).filter(m => Object.keys(m.kv).length || m.units.length || m.rubrics.length);
       if (!plans.length) return toast('No course plan found in this file — expected the Course Plan tables (details, Syllabus Coverage, CO:PO:PSO, Assessment, Rubrics)', 'err');
@@ -1229,9 +1249,9 @@ const CourseFileActions = {
   'cf-tt-word': () => { const c = cfTtCheck(); if (c) { downloadBlob(cfMhtml(cfTtPages(c).join(''), 'Time Table'), cfFileName(c) + '_TimeTable.doc'); toast('Word document downloaded'); } },
   'cf-nl-print': () => { const c = cfNlCheck(); if (c) cfPrintHTML(cfNamePages(c).join(''), cfFileName(c) + '_NameList'); },
   'cf-nl-word': () => { const c = cfNlCheck(); if (c) { downloadBlob(cfMhtml(cfNamePages(c).join(''), 'Name List'), cfFileName(c) + '_NameList.doc'); toast('Word document downloaded'); } },
-  'cf-cp-print': () => { const c = cfCpCheckUi(); if (c) cfPrintHTML(cfCpPages(c).join(''), cfFileName(c) + '_CoursePlan'); },
-  'cf-cp-word': () => { const c = cfCpCheckUi(); if (c) { downloadBlob(cfMhtml(cfCpPages(c).join(''), 'Course Plan'), cfFileName(c) + '_CoursePlan.doc'); toast('Word document downloaded'); } },
-  'cf-cp-del': () => { const c = state.cf; c.cp = null; c.files.courseplan = []; state.cpPlans = null; cfRefresh(); cfPrev(true); },
+  'cf-cp-print': async () => { const c = await cfCpCheckUi(); if (c) cfPrintHTML(cfCpPages(c).join(''), cfFileName(c) + '_CoursePlan'); },
+  'cf-cp-word': async () => { const c = await cfCpCheckUi(); if (c) { downloadBlob(cfMhtml(cfCpPages(c).join(''), 'Course Plan'), cfFileName(c) + '_CoursePlan.doc'); toast('Word document downloaded'); } },
+  'cf-cp-del': () => { const c = state.cf; c.cp = null; /* the stored PDF is removed when the course file is saved */ c.files.courseplan = []; state.cpPlans = null; cfRefresh(); cfPrev(true); },
   'cf-af-del': el => { state.cf.files.addfile.splice(+el.dataset.i, 1); cfRefresh(); cfPrev(true); },
   'cf-af-print': () => { const c = cfAfCheck(); if (c) cfPrintHTML(cfAfPages(c).join(''), cfFileName(c) + '_Files'); },
   'cf-af-word': () => { const c = cfAfCheck(); if (c) { downloadBlob(cfMhtml(cfAfPages(c).join(''), 'Files'), cfFileName(c) + '_Files.doc'); toast('Word document downloaded'); } },
