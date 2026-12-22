@@ -570,3 +570,7 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 14px; }
 .cf-ttg input:focus { background: #eaf1fe; outline: 0; }
 .cf-ttc { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px 10px; }
 .cf-ttc .field:nth-child(3), .cf-ttc .field:nth-child(9) { grid-column: span 2; }
+.cf-chk { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0; }
+.cf-cpd { width: 100%; border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; background: #fff; }
+.cf-cpd summary { cursor: pointer; font-weight: 600; }
+.cf-cpd .field { margin-top: 8px; }

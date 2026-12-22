@@ -7,6 +7,7 @@
    ========================================================== */
 /* All SOP items. Only CF_SECTIONS are shown for now; the rest are added back one by one (move an entry from CF_LATER into CF_SECTIONS). */
 const CF_ALL = [
+  { id: 'courseplan', name: 'Course Plan', hint: 'Checked against the SOP Course Plan format and placed in it', icon: 'clipboard' },
   { id: 'namelist', name: 'Name List', hint: 'Class name list in the department format', icon: 'users' },
   { id: 'timetable', name: 'Time Table', hint: "This subject's hours, picked out of the department time table", icon: 'calendar' },
   { id: 'markdist', name: 'Internal Mark Distribution', hint: 'Standard document from the Controller of Examinations — included automatically', icon: 'file' },
@@ -20,7 +21,7 @@ const CF_ALL = [
   { id: 'qpaper', name: 'Question Paper', hint: 'Question papers with the scheme / answer key', icon: 'file' },
   { id: 'cia', name: 'CIA', hint: 'Continuous Internal Assessment — papers, marks and analysis', icon: 'check' },
 ];
-const CF_NOW = ['textbook', 'assignment', 'seminar', 'markdist', 'qppattern', 'timetable', 'namelist'];
+const CF_NOW = ['textbook', 'assignment', 'seminar', 'markdist', 'qppattern', 'timetable', 'namelist', 'courseplan'];
 /* official documents that are the same for every subject: shown, printed and downloaded exactly as issued */
 const CF_FIXED = { markdist: 'assets/cf/internal-marks.jpg', qppattern: 'assets/cf/ese-pattern.jpg' };
 const CF_SECTIONS = CF_NOW.map(id => CF_ALL.find(x => x.id === id));
@@ -51,9 +52,9 @@ function cfAY() { const d = new Date(), y = d.getMonth() >= 5 ? d.getFullYear() 
 function cfBlank() {
   const c = (state.cfCtx || {}), s = D().settings;
   return { id: null, school: c.school || s.school, department: c.department || s.department, code: '', name: '', faculty: '', className: '', semester: 'V', year: cfAY(), credits: '',
-    books: [{ title: '', author: '', publisher: '', edition: '', yr: '' }], notes: '', assignments: [], seminarTopics: '', tt: null, nlClass: '', nlManual: false, nlWhy: '', files: Object.fromEntries(CF_SECTIONS.map(x => [x.id, []])) };
+    books: [{ title: '', author: '', publisher: '', edition: '', yr: '' }], notes: '', assignments: [], seminarTopics: '', tt: null, cp: null, nlClass: '', nlManual: false, nlWhy: '', files: Object.fromEntries(CF_SECTIONS.map(x => [x.id, []])) };
 }
-function cfCount(c, sec) { if (CF_FIXED[sec]) return 1; if (sec === 'timetable') return c.tt && c.tt.cols ? 1 : 0; if (sec === 'namelist') return c.nlClass ? 1 : 0; return (c.files[sec] || []).length + (sec === 'assignment' ? (c.assignments || []).filter(a => cfQs(a).length).length : 0) + (sec === 'seminar' && cfQs({ topics: c.seminarTopics }).length ? 1 : 0) + (sec === 'textbook' ? c.books.filter(b => b.title.trim()).length : 0); }
+function cfCount(c, sec) { if (CF_FIXED[sec]) return 1; if (sec === 'timetable') return c.tt && c.tt.cols ? 1 : 0; if (sec === 'namelist') return c.nlClass ? 1 : 0; if (sec === 'courseplan') return c.cp ? 1 : 0; return (c.files[sec] || []).length + (sec === 'assignment' ? (c.assignments || []).filter(a => cfQs(a).length).length : 0) + (sec === 'seminar' && cfQs({ topics: c.seminarTopics }).length ? 1 : 0) + (sec === 'textbook' ? c.books.filter(b => b.title.trim()).length : 0); }
 function cfQs(a) { return String(a.topics || '').split('\n').map(t => t.trim().replace(/^\d+[.)]\s*/, '')).filter(Boolean); }
 /* ---------- Sheets in the department's SOP format, split into real A4 pages ---------- */
 const MMPX = 3.7795;   /* px per mm at 96 dpi */
@@ -89,6 +90,32 @@ div.WordSection2{page:WordSection2}
 .as-page table.tt2 td{font-weight:normal;height:7mm}
 .as-page .ttt{text-align:center;font-weight:bold;font-size:10.5pt;line-height:1.35;margin:1mm 0 2mm}
 .as-page .ttcl{margin:2mm 0;font-size:10.5pt}
+.as-page .cpf{flex:1;min-height:0;display:flex;flex-direction:column;border:3px double #000;padding:3mm 4mm 0;position:relative;font-family:Cambria,"Times New Roman",serif}
+.as-page .cpb{flex:1;min-height:0;overflow:hidden}
+.as-page.cpm,.as-page .cpb{font-family:Cambria,"Times New Roman",serif}
+.as-page .cpfoot{font-size:9.5pt;padding:3mm 0}
+.as-page .cpf::after{content:'Controlled Copy';position:absolute;left:50%;top:48%;transform:translate(-50%,-50%) rotate(-42deg);font-size:76pt;color:rgba(0,0,0,.06);white-space:nowrap;pointer-events:none;font-family:Georgia,serif}
+.as-page .cpttl{text-align:center;font-weight:bold;text-decoration:underline;font-size:11pt;line-height:1.25;margin:1mm 0 2mm}
+.as-page table.cpt{table-layout:fixed;width:100%;border-collapse:collapse;font-size:10pt}
+.as-page table.cpt th,.as-page table.cpt td{border:1px solid #000;padding:2px 5px;vertical-align:top;text-align:left}
+.as-page table.cpt th{text-align:center;font-weight:bold;vertical-align:middle}
+.as-page table.cpt .ctr{text-align:center;vertical-align:middle}
+.as-page table.cpt .b{font-weight:bold}
+.as-page table.cpt td.cpl{vertical-align:middle}
+.as-page table.cpt td.cpv ul{margin:0;padding-left:5mm}
+.as-page table.cpt.kv td{padding:3px 6px}
+.as-page .cph1{font-weight:bold;text-decoration:underline;font-size:10pt;margin:2mm 0 0}
+.as-page .cph1b{text-align:center;font-weight:bold;font-size:10pt;margin:2mm 0}
+.as-page .cph2{text-align:center;font-weight:bold;text-decoration:underline;font-size:10pt;margin:1mm 0 2mm}
+.as-page .cph3{text-align:center;font-weight:bold;text-decoration:underline;font-size:9.5pt;margin:0 0 2mm}
+.as-page .cph3.b{text-decoration:none;text-align:left}
+.as-page .cpnote{font-size:9.5pt;margin:1mm 0 2mm}
+.as-page .cpas{font-size:10pt;margin:3mm 0 1mm}.as-page .cpds{font-size:10pt;margin:1mm 0 2mm;text-align:justify}
+.as-page .cpcap{text-align:center;font-weight:bold;font-size:10pt;margin:2mm 0 1mm}
+.as-page table.cpt.rb{font-size:9pt}
+.as-page table.cpt.un td:first-child{font-size:9pt;overflow-wrap:anywhere}
+.as-page th.diag{background:linear-gradient(to top right,transparent calc(50% - 1px),#000 50%,transparent calc(50% + 1px));position:relative;height:9mm}
+.as-page th.diag .dpo{position:absolute;right:4px;top:1px}.as-page th.diag .dco{position:absolute;left:4px;bottom:1px}
 .as-page .nlh{text-align:center;font-weight:bold;font-size:11pt;margin:2mm 0 3mm}
 .as-page table.nlt{border-collapse:collapse;width:100%}
 .as-page table.nlt td{border:1px solid #000;text-align:center;font-weight:bold;padding:1px 4px;font-size:10.5pt;height:6mm}
@@ -174,6 +201,7 @@ function cfPages(c) {
   Object.keys(CF_FIXED).forEach(sec => { if (CF_NOW.includes(sec)) pages.push(cfFixedPage(sec)); });
   cfTtPages(c).forEach(p => pages.push(p));
   cfNamePages(c).forEach(p => pages.push(p));
+  cfCpPages(c).forEach(p => pages.push(p));
   return pages;
 }
 /* Preview shows the section that is selected: Text Book → the uploaded book itself; Assignment → the sheets in the SOP format */
@@ -187,6 +215,7 @@ function cfPvTop(c) {
     + (fl.length > 1 ? `<div class="cf-chips">${fl.map((f, i) => `<button class="cf-chip ${f === cur ? 'on' : ''}" data-action="cf-pvfile" data-i="${i}">${esc(f.name)}</button>`).join('')}</div>` : '');
 }
 function cfSheets(c) {
+  if (cfSel() === 'courseplan') return cfCpPages(c).join('');
   if (cfSel() === 'namelist') return cfNamePages(c).join('');
   if (cfSel() === 'timetable') return cfTtPages(c).join('');
   if (CF_FIXED[cfSel()]) return cfFixedPage(cfSel());
@@ -195,6 +224,7 @@ function cfSheets(c) {
 }
 function cfPvBody(c) {
   const sec = cfSel(), hasFile = (c.files[sec] || []).length;
+  if (sec === 'courseplan') { const p = cfCpPages(c); return p.length ? `<div id="cfPvSheets">${p.join('')}</div><div id="cfPvTop"></div>` : cfEmpty('No course plan yet', 'Upload the course plan (Word or PDF) — it is checked and shown here in the SOP format.'); }
   if (sec === 'namelist') { const p = cfNamePages(c); return p.length ? `<div id="cfPvSheets">${p.join('')}</div><div id="cfPvTop"></div>` : cfEmpty('No name list yet', 'Select the class (or upload the name list) — the Name List shows here in the SOP format.'); }
   if (sec === 'timetable') { const p = cfTtPages(c); return p.length ? `<div id="cfPvSheets">${p.join('')}</div><div id="cfPvTop"></div>` : cfEmpty('No time table yet', 'Upload the department time table (PDF) — this subject\'s hours are picked out and shown here in the SOP format.'); }
   if (CF_FIXED[sec]) return `<div id="cfPvSheets">${cfFixedPage(sec)}</div><div id="cfPvTop"></div>`;
@@ -340,14 +370,14 @@ function cfSecHTML(x) {
   const books = x.id === 'textbook' ? `<div class="cf-books">${c.books.map((b, i) => `<div class="cf-book"><input class="mom-input" data-cf-book="${i}" data-k="title" value="${esc(b.title)}" placeholder="Book title"><input class="mom-input" data-cf-book="${i}" data-k="author" value="${esc(b.author)}" placeholder="Author(s)"><input class="mom-input" data-cf-book="${i}" data-k="publisher" value="${esc(b.publisher)}" placeholder="Publisher"><input class="mom-input" data-cf-book="${i}" data-k="edition" value="${esc(b.edition)}" placeholder="Edition"><input class="mom-input" data-cf-book="${i}" data-k="yr" value="${esc(b.yr)}" placeholder="Year"><button class="act del" data-action="cf-book-del" data-i="${i}" title="Remove book">${icon('trash')}</button></div>`).join('')}
     <button class="btn sm" data-action="cf-book-add">${icon('plus')} Add another book</button></div>` : '';
   const sem = x.id === 'seminar' ? `<div class="cf-books"><div class="muted small">Upload the topics file (or type the topics) — the Topics List and the Grade Sheet are made in the department's Seminar format with the subject details above.</div><textarea class="mom-input" rows="6" data-cf="seminarTopics" placeholder="One topic per line">${esc(c.seminarTopics || '')}</textarea><div class="btn-group"><label class="btn sm primary" style="cursor:pointer">${icon('upload')} Upload Topics (PDF / Word) → SOP sheets<input type="file" accept=".pdf,.docx,.txt,application/pdf" hidden data-change="cf-semq"></label><button class="btn sm" data-action="cf-sem-word">${icon('download')} Word</button><button class="btn sm" data-action="cf-sem-print">${icon('printer')} Print / PDF</button></div></div>` : '';
-  const tt = x.id === 'timetable' ? cfTtHTML(c) : x.id === 'namelist' ? cfNlHTML(c) : '';
+  const tt = x.id === 'timetable' ? cfTtHTML(c) : x.id === 'namelist' ? cfNlHTML(c) : x.id === 'courseplan' ? cfCpHTML(c) : '';
   const asg = x.id === 'assignment' ? `<div class="cf-books"><div class="muted small">Upload the questions file (or type them) — the sheet is made in the department's Assignment format with the subject details above.</div>${(c.assignments || []).map((a, i) => `<div class="cf-asg"><div class="cf-asg-h"><label class="small"><b>Assignment No</b> <input class="mom-input" style="width:70px;display:inline-block" data-cf-as="${i}" data-k="no" value="${esc(a.no)}"></label><span class="muted small cf-qn" data-qn="${i}">${cfQs(a).length} questions</span><span style="flex:1"></span><button class="btn sm" data-action="cf-as-word" data-i="${i}">${icon('download')} Word</button><button class="btn sm" data-action="cf-as-print" data-i="${i}">${icon('printer')} Print / PDF</button><button class="act del" data-action="cf-as-del" data-i="${i}" title="Remove">${icon('trash')}</button></div><textarea class="mom-input" rows="6" data-cf-as="${i}" data-k="topics" placeholder="One question / topic per line&#10;Define research methodology and its features&#10;Utilities of research">${esc(a.topics)}</textarea></div>`).join('')}<div class="btn-group"><label class="btn sm primary" style="cursor:pointer">${icon('upload')} Upload Questions (PDF / Word) → SOP sheet<input type="file" accept=".pdf,.docx,.txt,application/pdf" hidden data-change="cf-asq"></label><button class="btn sm" data-action="cf-as-add">${icon('plus')} Type questions</button></div></div>` : '';
   return `<div class="cf-sec ${n ? 'ok' : ''} ${cfSel() === x.id ? 'sel' : ''}" data-sec="${x.id}"><div class="cf-sec-h" data-action="cf-sel" data-sec="${x.id}" style="cursor:pointer" title="Click to preview"><div><b>${x.name}</b><div class="muted small">${x.hint}</div></div>
       <span class="badge ${n ? 'b-green' : 'b-amber'}">${CF_FIXED[x.id] ? 'Included' : n ? n + (n === 1 ? ' item' : ' items') : 'Pending'}</span></div>
     ${books}${asg}${sem}${tt}
     ${fl.length ? `<div class="cf-files">${fl.map((f, i) => `<div class="cf-file">${icon(cfIcon(f))}<span class="cf-fn" title="${esc(f.name)}">${esc(f.name)}</span><span class="muted small">${fmtSize(f.size)}</span><button class="act" data-action="cf-dl" data-sec="${x.id}" data-i="${i}" title="Download">${icon('download')}</button><button class="act del" data-action="cf-file-del" data-sec="${x.id}" data-i="${i}" title="Remove">${icon('trash')}</button></div>`).join('')}</div>` : ''}
     ${CF_FIXED[x.id] ? `<div class="btn-group"><span class="badge b-green">${icon('check')} Included in print &amp; download</span><button class="btn sm" data-action="cf-fixed-print" data-sec="${x.id}">${icon('printer')} Print / PDF</button></div>` : ''}
-    <label class="btn sm" style="cursor:pointer;${CF_FIXED[x.id] || x.id === 'timetable' || x.id === 'namelist' ? 'display:none' : ''}">${icon('upload')} ${x.id === 'textbook' ? 'Upload Text Book' : x.id === 'assignment' || x.id === 'seminar' ? 'Attach a file (optional)' : 'Upload ' + x.name}<input type="file" multiple hidden data-change="cf-up" data-sec="${x.id}"></label></div>`;
+    <label class="btn sm" style="cursor:pointer;${CF_FIXED[x.id] || x.id === 'timetable' || x.id === 'namelist' || x.id === 'courseplan' ? 'display:none' : ''}">${icon('upload')} ${x.id === 'textbook' ? 'Upload Text Book' : x.id === 'assignment' || x.id === 'seminar' ? 'Attach a file (optional)' : 'Upload ' + x.name}<input type="file" multiple hidden data-change="cf-up" data-sec="${x.id}"></label></div>`;
 }
 function cfPrev(full) {
   const el = $('#cfPreview'); if (!el) return;
@@ -373,6 +403,7 @@ document.addEventListener('input', ev => {
   if (t.dataset.cf) { c[t.dataset.cf] = t.value; if (['className', 'semester', 'year', 'department'].includes(t.dataset.cf)) { cfApplyAutoClass(c); cfNlSync(); } }
   else if (t.dataset.cfAs !== undefined) c.assignments[+t.dataset.cfAs][t.dataset.k] = t.value;
   else if (t.dataset.cfBook !== undefined) c.books[+t.dataset.cfBook][t.dataset.k] = t.value;
+  else if (c.cp && c.cp.mode === 'docx' && t.dataset.cp !== undefined) c.cp.kv[t.dataset.cp] = t.value;
   else if (c.tt && t.dataset.tt !== undefined) c.tt[t.dataset.tt] = t.value;
   else if (c.tt && t.dataset.ttC !== undefined) c.tt.course[t.dataset.ttC] = t.value;
   else if (c.tt && t.dataset.ttCell !== undefined) c.tt.cells[t.dataset.ttCell] = t.value;
@@ -825,6 +856,251 @@ document.addEventListener('change', async ev => {
   } catch (err) { toast(err.message || 'Could not read the name list', 'err'); }
 });
 
+/* ---------- Course Plan: checked against the SOP Course Plan format, then placed in it ---------- */
+const CP_FOOT = 'RGU/IQAC/Course Plan Template /AY2026-27/V1.0/Dt.7.12.2026';
+const CP_ROWS = [
+  { k: 'prog', l: 'Programme', re: /^programme/i, c: 1 },
+  { k: 'ay', l: 'Academic Year', re: /^academic year/i, c: 1 },
+  { k: 'code', l: 'Course Code &amp; Name', re: /course code|course name|course title|^course$/i, c: 1 },
+  { k: 'type', l: 'Course Type', re: /course type|^type/i, c: 1 },
+  { k: 'sem', l: 'Semester', re: /^semester/i, c: 1 },
+  { k: 'cred', l: 'Hours &amp; Credits<br>(1 Credit = 15 hours)', re: /hours|credit/i, c: 1 },
+  { k: 'fac', l: 'Course - Faculty Contact Information', re: /faculty|contact/i, c: 2 },
+  { k: 'guide', l: 'Class Guidelines', re: /guideline/i },
+  { k: 'desc', l: 'Course Description', re: /course description|^description/i },
+  { k: 'obj', l: 'Course Objectives / Overview', re: /objective|overview/i },
+  { k: 'co', l: 'Course Outcomes (CO)', re: /outcome/i },
+  { k: 'skill', l: 'Domain/Industry  Skills', re: /skill/i },
+  { k: 'needs', l: 'Needs Met', re: /needs/i },
+  { k: 'sdg', l: 'Sustainability Integration', re: /sustainab|sdg/i },
+];
+const cfX = s => String(s).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
+async function cfDocxXml(file) {
+  const buf = new Uint8Array(await file.arrayBuffer()), dv = new DataView(buf.buffer);
+  let e = buf.length - 22; while (e > 0 && dv.getUint32(e, true) !== 0x06054b50) e--;
+  if (e <= 0) throw new Error('This is not a Word (.docx) file');
+  let p = dv.getUint32(e + 16, true);
+  for (let n = dv.getUint16(e + 10, true); n > 0; n--) {
+    const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true), nl = dv.getUint16(p + 28, true), xl = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true), off = dv.getUint32(p + 42, true);
+    if (new TextDecoder().decode(buf.subarray(p + 46, p + 46 + nl)) === 'word/document.xml') {
+      const start = off + 30 + dv.getUint16(off + 26, true) + dv.getUint16(off + 28, true), raw = buf.subarray(start, start + csize);
+      return method === 0 ? new TextDecoder().decode(raw) : await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
+    }
+    p += 46 + nl + xl + cl;
+  }
+  throw new Error('Could not read this Word file');
+}
+function cfParaText(p) {
+  p = p.replace(/<w:sym[^>]*w:char="F0(?:FC|FE)"[^>]*\/>/g, '<w:t>✓</w:t>').replace(/<w:r>(?:(?!<\/w:r>)[\s\S])*?Wingdings(?:(?!<\/w:r>)[\s\S])*?<w:t[^>]*>ü<\/w:t>(?:(?!<\/w:r>)[\s\S])*?<\/w:r>/g, '<w:t>✓</w:t>');
+  let t = ''; for (const m of p.matchAll(/<w:t[^>]*>([^<]*)<\/w:t>|<w:tab\/>|<w:br[^>]*\/>/g)) t += m[1] !== undefined ? m[1] : m[0].startsWith('<w:br') ? '\n' : ' ';
+  t = cfX(t).replace(/[ \t]+/g, ' ').trim();
+  return t && /<w:numPr>/.test(p) ? '• ' + t : t;
+}
+function cfDocxBlocks(xml) {
+  const body = xml.slice(Math.max(0, xml.indexOf('<w:body>'))), blocks = [];
+  for (const m of body.matchAll(/<w:tbl>[\s\S]*?<\/w:tbl>|<w:p[ >][\s\S]*?<\/w:p>/g)) {
+    if (m[0].startsWith('<w:tbl>')) blocks.push({ t: 'tbl', rows: [...m[0].matchAll(/<w:tr[ >][\s\S]*?<\/w:tr>/g)].map(r => [...r[0].matchAll(/<w:tc>[\s\S]*?<\/w:tc>/g)].map(c => [...c[0].matchAll(/<w:p[ >][\s\S]*?<\/w:p>/g)].map(q => cfParaText(q[0])).filter(Boolean).join('\n'))) });
+    else { const t = cfParaText(m[0]); if (t) blocks.push({ t: 'p', text: t }); }
+  }
+  return blocks;
+}
+const cpLabelKey = l => { const r = CP_ROWS.find(x => x.re.test(String(l).replace(/\s+/g, ' ').trim())); return r ? r.k : null; };
+const cpIsKv = b => b.t === 'tbl' && b.rows.length >= 5 && b.rows.every(r => r.length === 2) && b.rows.filter(r => cpLabelKey(r[0])).length >= 4;
+/* split the document into course plans (one per details table) and read each one's tables */
+function cfCpPlans(blocks) {
+  const starts = blocks.map((b, i) => cpIsKv(b) ? i : -1).filter(i => i >= 0), plans = [];
+  const segs = starts.length ? starts.map((s, i) => [s, starts[i + 1] ?? blocks.length]) : [[0, blocks.length]];
+  segs.forEach(([a, z], si) => {
+    const bl = blocks.slice(a, z), head = si === 0 ? blocks.slice(0, a) : blocks.slice(Math.max(0, a - 6), a);
+    const m = { kv: {}, units: [], poHead: [], matrix: [], note: '', assess: null, rubrics: [], proposed: '', ayHead: '', title: '' };
+    const ah = head.find(b => b.t === 'p' && /^academic year/i.test(b.text)); if (ah) m.ayHead = ah.text;
+    let pend = [];
+    const isHeading = t => /^(section\s*[–-]|syllabus coverage|co\s*:\s*po|mapping course|assessment description|\(breakup|assessment rubric|evaluation rubric)/i.test(t);
+    bl.forEach((b, i) => {
+      if (b.t === 'tbl') {
+        const h = b.rows[0] || [], h0 = (h[0] || '').toLowerCase(), htxt = h.join(' ').toLowerCase();
+        if (i === 0 && cpIsKv(b)) { b.rows.forEach(r => { const k = cpLabelKey(r[0]); if (k && !m.kv[k]) m.kv[k] = r[1]; }); }
+        else if (/unit/.test(h0) && /topic/.test(htxt)) m.units = b.rows.slice(1).filter(r => r.some(Boolean)).map(r => ({ unit: r[0] || '', topic: r[1] || '', week: r[2] || '', co: r[3] || '', methods: r[4] || '', refs: r[5] || '' }));
+        else if (h.filter(x => /^(PO|PSO)\s*\d+$/i.test(x.trim())).length >= 3) { m.poHead = h.slice(1); m.matrix = b.rows.slice(1).filter(r => /^CO\s*\d+/i.test(r[0] || '')).map(r => ({ co: r[0], v: m.poHead.map((_, k) => r[k + 1] || '') })); }
+        else if (/description of assessment/.test(htxt)) {
+          const rows = b.rows.filter(r => /^\d+$/.test((r[0] || '').trim()) && r.length >= 6), n = rows.length ? rows[0].length - 5 : 0;
+          m.assess = { n, rows: rows.map(r => ({ no: r[0], desc: r[1], marks: r[2], weight: r[3], cos: r.slice(4, 4 + n).map(x => /[✓✔√]/.test(x) || /^(x|yes)$/i.test(x.trim())), sub: r[4 + n] || '' })) };
+        } else if (/criteria/.test(h0) && /excellent/.test(htxt)) {
+          const pt = pend.filter(t => !isHeading(t)), ti = pt.findIndex(t => /^(assignment|project|quiz|case|seminar|mini|assessment\s*[-–]|cia|test|lab|practical)/i.test(t)), title = ti >= 0 ? pt[ti] : (pt[0] || '');
+          const desc = pt.filter((t, k) => k !== (ti >= 0 ? ti : 0) && !/^[A-Za-z&].*[–-].*\b(semester|year)\b/i.test(t)).join('\n');
+          let outcome = ''; const nx = bl[i + 1]; if (nx && nx.t === 'p' && /outcome/i.test(nx.text)) outcome = nx.text;
+          m.rubrics.push({ title, desc, head: h, rows: b.rows.slice(1).filter(r => r.some(Boolean)), outcome }); pend = [];
+        }
+      } else {
+        const t = b.text;
+        if (/^\*?\s*proposed activity/i.test(t)) m.proposed = t.replace(/^\*\s*/, '');
+        else if (/^note\s*:/i.test(t)) m.note = t;
+        else if (/outcome/i.test(t) && /^(assignment|project|quiz)?[\s\S]{0,25}outcome\s*:/i.test(t)) { /* belongs to the rubric above */ }
+        else if (/^[^•].*[–-].*\b(semester|year)\b/i.test(t) && !m.title && i < 6) m.title = t;
+        else if (!/^section\s*[–-]/i.test(t) && !isHeading(t)) pend.push(t);
+        else if (/^section\s*[–-]\s*iv|^assessment description/i.test(t)) pend = [];
+      }
+    });
+    plans.push(m);
+  });
+  return plans;
+}
+function cfCpCheck(m) {
+  const kvN = Object.keys(m.kv).filter(k => m.kv[k]).length;
+  return [['Course details', kvN >= 8, kvN + ' of ' + CP_ROWS.length + ' rows'], ['Course Outcomes', !!m.kv.co, ''], ['Section I – Syllabus Coverage', m.units.length > 0, m.units.length + ' units'], ['Section II – CO:PO:PSO Mapping', m.matrix.length > 0, m.matrix.length + ' COs'],
+    ['Section III – Assessment Components', !!(m.assess && m.assess.rows.length), m.assess ? m.assess.rows.length + ' items' : ''], ['Section IV – Rubrics', m.rubrics.length > 0, m.rubrics.length + ' assignment' + (m.rubrics.length === 1 ? '' : 's')]];
+}
+function cfCpMatch(plans, c) {
+  const nm = cfNorm(c.name), cd = String(c.code || '').toUpperCase(); let best = -1, score = 0;
+  plans.forEach((m, i) => {
+    const t = (m.kv.code || '') + ' ' + (m.title || ''), tn = cfNorm(t); let s = 0;
+    if (cd && t.toUpperCase().includes(cd)) s = 10; else if (nm && tn.includes(nm)) s = 8;
+    else { const cw = cfWordsOf(c.name), tw = cfWordsOf(t), common = cw.filter(w => tw.includes(w)).length; if (cw.length && common) s = 6 * common / cw.length; }
+    if (s > score) { score = s; best = i; }
+  });
+  return score >= 3 ? best : -1;
+}
+/* values the app already knows fill the blanks of the details table */
+function cfCpValues(c) {
+  const m = c.cp.m, kv = { ...m.kv }, ed = c.cp.kv || {}, ROMY = ['', 'I', 'II', 'III', 'IV'];
+  const stf = deptStaff(c.department).find(s => { const a = cfNorm(s.name), b = cfNorm(String(c.faculty).replace(/^(mr|ms|mrs|dr|prof)\.?\s*/i, '')); return b && (a.includes(b) || b.includes(a.replace(/^(mr|ms|mrs|dr|prof)/, ''))); });
+  const fill = {
+    prog: c.tt && c.tt.classLine ? String(c.tt.classLine).replace(/^Class\s*:\s*/i, '').split('/')[0].trim() : '',
+    ay: c.year || '', code: [c.code, c.name].filter(Boolean).join(' - '), sem: CF_ROM[c.semester] ? `Semester ${c.semester}, ${ROMY[Math.ceil(CF_ROM[c.semester] / 2)]} Year` : '',
+    cred: c.credits ? `${c.credits} Credits` : '', fac: c.faculty ? [c.faculty, stf && stf.designation, c.department, 'Rathinam Global (Deemed to be University), Coimbatore-21'].filter(Boolean).join('\n') : '',
+  };
+  CP_ROWS.forEach(r => { if (ed[r.k] !== undefined) kv[r.k] = ed[r.k]; else if (!kv[r.k] && fill[r.k]) kv[r.k] = fill[r.k]; });
+  return kv;
+}
+function cpFmt(t, key) {
+  const lines = String(t || '').split('\n').map(x => x.trim()).filter(Boolean); let out = '', ul = [];
+  const flush = () => { if (ul.length) { out += '<ul>' + ul.map(x => '<li>' + x + '</li>').join('') + '</ul>'; ul = []; } };
+  lines.forEach((l, i) => { const b = l.startsWith('• '), body = esc(b ? l.slice(2) : l).replace(/^(CO\s*\d+|Local|Regional|National|International|SDG\s*\d+)\b/, '<b>$1</b>'); if (b) ul.push(body); else { flush(); out += '<div>' + (key === 'fac' && i === 0 ? '<b>' + body + '</b>' : body) + '</div>'; } });
+  flush(); return out;
+}
+const cpBr = t => esc(t).replace(/\n/g, '<br>');
+
+/* ---------- a generic page flow: html blocks and tables are measured, then placed page by page ---------- */
+function cpFrame(inner) { return cfBox(`<div class="cpf"><div class="cpb">${inner}</div><div class="cpfoot">${CP_FOOT}</div></div>`); }
+function cfFlow(segs) {
+  const probe = document.createElement('div'); probe.style.cssText = 'position:absolute;left:-99999px;top:0;visibility:hidden'; probe.innerHTML = `<style>${CF_CSS}</style>${cpFrame('')}`; document.body.appendChild(probe);
+  const cpb = probe.querySelector('.cpb'), W = cpb.clientWidth, CAP = cpb.clientHeight - 4; probe.parentNode.removeChild(probe);
+  const tblHtml = (s, a, z, head) => `<table class="cpt ${s.cls || ''}">${s.colg || ''}${head ? s.head : ''}<tbody>${s.rows.slice(a, z).join('')}</tbody></table>`;
+  const m = document.createElement('div'); m.className = 'as-page cpm'; m.style.cssText = `position:absolute;left:-99999px;top:0;width:${W}px;visibility:hidden`;
+  m.innerHTML = `<style>${CF_CSS}</style>` + segs.map(s => s.h !== undefined ? `<div class="mseg" style="display:flow-root">${s.h}</div>` : `<div class="mseg">${tblHtml(s, 0, s.rows.length, true)}</div>`).join('');
+  document.body.appendChild(m);
+  [...m.querySelectorAll('.mseg')].forEach((el, i) => { const s = segs[i]; if (s.h !== undefined) s.hh = el.offsetHeight; else { s.hh = el.querySelector('thead') ? el.querySelector('thead').getBoundingClientRect().height : 0; s.rh = [...el.querySelectorAll('tbody tr')].map(r => r.getBoundingClientRect().height); } });
+  m.parentNode.removeChild(m);
+  const pages = []; let cur = [], R = CAP;
+  const next = () => { if (cur.length) pages.push(cur.join('')); cur = []; R = CAP; };
+  segs.forEach((s, si) => {
+    if (s.brk) next();
+    if (s.h !== undefined) {
+      let need = s.hh; if (s.keep && segs[si + 1]) { const n = segs[si + 1]; need += n.h !== undefined ? n.hh : n.hh + (n.rh[0] || 0); }
+      if (need > R && cur.length) next();
+      cur.push(s.h); R -= s.hh;
+    } else {
+      let i = 0;
+      while (i < s.rows.length) {
+        const first = i === 0, withHead = first || s.repeatHead, hd = withHead ? s.hh : 0;
+        if (hd + s.rh[i] > R && cur.length) { next(); continue; }
+        const from = i; let used = hd; while (i < s.rows.length && (used + s.rh[i] <= R || i === from)) { used += s.rh[i]; i++; }
+        cur.push(tblHtml(s, from, i, withHead)); R -= used;
+        if (i < s.rows.length) next();
+      }
+    }
+  });
+  next(); return pages.map(p => cpFrame(p));
+}
+function cfCpPages(c) {
+  const cp = c.cp; if (!cp) return [];
+  if (cp.mode === 'pdf') return (c.files.courseplan || []).map(f => `<div class="as-page pgbox cf-fixed"><img src="${f.data}" width="700" alt="Course Plan"></div>`);
+  const m = cp.m, kv = cfCpValues(c), seg = [];
+  const par = (c.tt && String(c.tt.ayLine || '').match(/\b(Even|Odd)\b/i)) || null;
+  const ayHead = m.ayHead || (par ? `Academic Year ${String(c.year || '2026-27')} (${par[1].toUpperCase()} Semester)` : 'Academic Year 2026-27 (ODD / EVEN Semester)');
+  seg.push({ h: `${cfLH()}<div class="cpttl">COURSE PLAN<br>${esc(ayHead)}</div>` });
+  seg.push({ cls: 'kv', colg: '<colgroup><col style="width:30%"><col style="width:70%"></colgroup>', head: '', rows: CP_ROWS.map(r => `<tr><td class="cpl${r.c ? ' ctr' : ''}"><b>${r.l}</b></td><td class="cpv${r.c === 1 ? ' ctr' : ''}">${cpFmt(kv[r.k], r.k)}</td></tr>`) });
+  if (m.units.length) {
+    seg.push({ brk: true, keep: true, h: '<div class="cph1">SECTION – I</div><div class="cph2">Syllabus Coverage</div>' });
+    seg.push({ cls: 'un', repeatHead: true, colg: '<colgroup><col style="width:13%"><col style="width:26%"><col style="width:12%"><col style="width:11%"><col style="width:23%"><col style="width:15%"></colgroup>',
+      head: '<thead><tr><th>Unit No – Title</th><th>Topic detail</th><th>Week/Hrs</th><th>Course Outcomes</th><th>Teaching Learning methods used/Activities/dates for assessment</th><th>Resource and Reference details</th></tr></thead>',
+      rows: m.units.map(u => `<tr><td class="ctr b">${cpBr(u.unit)}</td><td>${cpBr(u.topic)}</td><td class="ctr">${cpBr(u.week)}</td><td class="ctr b">${cpBr(u.co)}</td><td>${cpBr(u.methods)}</td><td>${cpBr(u.refs)}</td></tr>`) });
+    seg.push({ h: `<div class="cpnote">* ${esc((m.proposed || 'Proposed activity: Industry Visit/Guest Lectures/Technical Talks/Workshops/NPTEL etc').replace(/^\*\s*/, ''))}</div>` });
+  }
+  if (m.matrix.length) {
+    seg.push({ brk: true, keep: true, h: '<div class="cph1">SECTION – II</div><div class="cph2">CO: PO: PSO Mapping</div>' });
+    const w = (86 / Math.max(1, m.poHead.length)).toFixed(2);
+    seg.push({ cls: 'mx', colg: `<colgroup><col style="width:14%">${m.poHead.map(() => `<col style="width:${w}%">`).join('')}</colgroup>`, head: `<thead><tr><th class="diag"><span class="dpo">PO</span><span class="dco">CO</span></th>${m.poHead.map(p => `<th>${esc(p)}</th>`).join('')}</tr></thead>`,
+      rows: m.matrix.map(r => `<tr><td class="ctr b">${esc(r.co)}</td>${r.v.map(v => `<td class="ctr">${esc(v)}</td>`).join('')}</tr>`) });
+    seg.push({ h: `<div class="cpnote">${esc(m.note || 'Note: Increase PO and PSO columns as finalized in the curriculum')}</div>` });
+  }
+  if (m.assess && m.assess.rows.length) {
+    const a = m.assess, nco = a.n || 5, rows = a.rows;
+    seg.push({ keep: true, h: '<div class="cph1" style="margin-top:6mm">SECTION – III</div><div class="cph2">Mapping Course with Assessment Components</div><div class="cph3">(Breakup of Theory and Lab Component needs to be mentioned. Lab Component should also be assessed)</div>' });
+    const span = i => { if (!rows[i].weight) return 0; let n = 1; while (rows[i + n] && !rows[i + n].weight) n++; return n; };
+    seg.push({ cls: 'as', colg: `<colgroup><col style="width:6%"><col style="width:24%"><col style="width:8%"><col style="width:10%">${'<col style="width:5%">'.repeat(nco)}<col></colgroup>`,
+      head: `<thead><tr><th rowspan="2">S. No</th><th rowspan="2">Description of Assessment Method</th><th rowspan="2">Marks</th><th rowspan="2">Weightage (%)</th><th colspan="${nco}">Course Outcomes Assessed</th><th rowspan="2">Submission day/week (assignments) or length(exam)</th></tr><tr>${Array.from({ length: nco }, (_, i) => `<th>${i + 1}</th>`).join('')}</tr></thead>`,
+      rows: rows.map((r, i) => `<tr><td class="ctr">${esc(r.no)}</td><td>${cpBr(r.desc)}</td><td class="ctr">${esc(r.marks)}</td>${r.weight ? `<td class="ctr b" rowspan="${span(i)}">${esc(r.weight)}</td>` : ''}${r.cos.map(x => `<td class="ctr">${x ? '✓' : ''}</td>`).join('')}<td>${cpBr(r.sub)}</td></tr>`) });
+  }
+  if (m.rubrics.length) {
+    m.rubrics.forEach((rb, k) => {
+      if (k === 0) seg.push({ brk: true, h: '<div class="cph1b">SECTION – IV</div><div class="cph3 b">Assessment Description with Evaluation Rubrics with Blooms level</div>' });
+      seg.push({ keep: true, h: `<div class="cpas"><b>${esc(rb.title)}</b></div>${rb.desc ? `<div class="cpds">${cpBr(rb.desc)}</div>` : ''}<div class="cpcap">${k === 0 ? 'Assessment Rubric' : 'Evaluation Rubrics'}</div>` });
+      seg.push({ cls: 'rb', repeatHead: true, colg: '<colgroup><col style="width:18%"><col style="width:23%"><col style="width:20%"><col style="width:20%"><col style="width:12%"><col style="width:7%"></colgroup>',
+        head: `<thead><tr>${rb.head.map(x => `<th>${cpBr(x)}</th>`).join('')}</tr></thead>`, rows: rb.rows.map(r => `<tr>${rb.head.map((_, i) => `<td${i === 5 ? ' class="ctr"' : ''}>${cpBr(r[i] || '')}</td>`).join('')}</tr>`) });
+      if (rb.outcome) seg.push({ h: `<div class="cpds">${cpBr(rb.outcome)}</div>` });
+    });
+  }
+  return cfFlow(seg);
+}
+function cfCpHTML(c) {
+  const cp = c.cp, up = `<label class="btn sm primary" style="cursor:pointer">${icon('upload')} Upload Course Plan (Word / PDF) → SOP format<input type="file" accept=".docx,.pdf,application/pdf" hidden data-change="cf-cpq"></label>`;
+  if (!cp) return `<div class="cf-books"><div class="muted small">Upload the Course Plan (Word .docx or PDF). It is checked against the SOP Course Plan format and its content is placed in the SOP format. A Word file in another layout is read table by table; a PDF already in the SOP format is added as it is.</div><div class="btn-group">${up}</div></div>`;
+  const chk = (cp.check || []).map(([n, ok, d]) => `<span class="badge ${ok ? 'b-green' : 'b-amber'}" title="${esc(d)}">${ok ? '✓' : '✗'} ${esc(n)}${d ? ' · ' + esc(d) : ''}</span>`).join(' ');
+  const plans = state.cpPlans && state.cpPlans.plans.length > 1 ? `<div class="field"><label>Course in this file (${state.cpPlans.plans.length} course plans read)</label><select class="mom-input" data-change="cf-cp-plan">${state.cpPlans.plans.map((m, i) => `<option value="${i}" ${i === state.cpPlans.sel ? 'selected' : ''}>${esc(m.kv.code || m.title || 'Course ' + (i + 1))}</option>`).join('')}</select></div>` : '';
+  const ed = cp.mode === 'pdf' ? '' : `<details class="cf-cpd"><summary>Edit the course details</summary>${CP_ROWS.map(r => { const v = cfCpValues(c)[r.k] || ''; return `<div class="field"><label>${r.l.replace(/<br>.*/, '')}</label>${v.includes('\n') || v.length > 60 ? `<textarea class="mom-input" rows="${Math.min(8, Math.max(2, v.split('\n').length))}" data-cp="${r.k}">${esc(v)}</textarea>` : `<input class="mom-input" data-cp="${r.k}" value="${esc(v)}">`}</div>`; }).join('')}</details>`;
+  return `<div class="cf-books"><div class="muted small"><b>${esc(cp.name || 'Course Plan')}</b> — ${cp.mode === 'pdf' ? 'PDF in the SOP format, added as it is (' + (c.files.courseplan || []).length + ' pages)' : 'placed in the SOP format'}</div><div class="cf-chk">${chk}</div>${plans}${ed}
+    <div class="btn-group">${up}<button class="btn sm" data-action="cf-cp-word">${icon('download')} Word</button><button class="btn sm" data-action="cf-cp-print">${icon('printer')} Print / PDF</button><button class="btn sm" data-action="cf-cp-del">${icon('trash')} Remove</button></div></div>`;
+}
+function cfCpCheckUi() { const c = state.cf; if (!c.cp || !cfCpPages(c).length) { toast('Upload the Course Plan first', 'err'); return null; } return c; }
+async function cfPdfPagesToImages(file) {
+  const lib = await cfLoadPdfJs(), pdf = await lib.getDocument({ data: await file.arrayBuffer() }).promise, out = [];
+  for (let n = 1; n <= pdf.numPages; n++) {
+    const pg = await pdf.getPage(n), vp = pg.getViewport({ scale: 1.5 }), cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height;
+    const x = cv.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, cv.width, cv.height); await pg.render({ canvasContext: x, viewport: vp }).promise;
+    out.push(cv.toDataURL('image/jpeg', 0.72));
+  }
+  return out;
+}
+document.addEventListener('change', async ev => {
+  const t = ev.target, c = state.cf;
+  if (!c || !t.dataset) return;
+  if (t.dataset.change === 'cf-cp-plan' && state.cpPlans) { const m = state.cpPlans.plans[+t.value]; state.cpPlans.sel = +t.value; c.cp = { mode: 'docx', name: c.cp.name, m, kv: {}, check: cfCpCheck(m) }; cfRefresh(); cfPrev(true); return; }
+  if (t.dataset.change !== 'cf-cpq' || !t.files[0]) return;
+  const f = t.files[0]; t.value = '';
+  try {
+    toast(`Checking the course plan “${f.name}”…`);
+    if (/\.pdf$/i.test(f.name) || f.type === 'application/pdf') {
+      const txt = (await cfPdfPages(f)).map(items => cfTtLines(items).map(l => l.text).join('\n')).join('\n'), has = re => re.test(txt);
+      const check = [['COURSE PLAN heading', has(/COURSE PLAN/)], ['Course details (Programme, Course Code & Name)', has(/Programme/i) && has(/Course Code\s*&\s*Name/i)], ['Course Outcomes', has(/Course Outcomes/i)], ['Section I – Syllabus Coverage', has(/Syllabus Coverage/i)], ['Section II – CO:PO:PSO Mapping', has(/CO\s*:\s*PO\s*:\s*PSO/i)], ['Section III – Assessment Components', has(/Mapping Course with Assessment/i)], ['Section IV – Rubrics', has(/Evaluation Rubrics?|Assessment Rubric/i)]].map(([n, ok]) => [n, ok, '']);
+      if (check.filter(x => x[1]).length < 5) { c.cp = null; cfRefresh(); cfPrev(true); return toast('This PDF is not in the SOP Course Plan format (' + check.filter(x => !x[1]).map(x => x[0]).join(', ') + ' not found). Upload the Word (.docx) file so its content can be placed in the SOP format.', 'err'); }
+      const imgs = await cfPdfPagesToImages(f), tot = imgs.reduce((s, d) => s + d.length, 0);
+      if (cfTotalSize(c) - (c.files.courseplan || []).reduce((s, x) => s + (x.data || '').length, 0) + tot > CF_MAX_TOTAL) return toast('This PDF is too large to keep with the course file — upload the Word (.docx) file instead', 'err');
+      c.files.courseplan = imgs.map((d, i) => ({ id: Store.uid('f'), name: `${f.name} – page ${i + 1}`, type: 'image/jpeg', size: Math.round(d.length * .75), data: d }));
+      c.cp = { mode: 'pdf', name: f.name, check }; state.cpPlans = null;
+    } else {
+      const plans = cfCpPlans(cfDocxBlocks(await cfDocxXml(f))).filter(m => Object.keys(m.kv).length || m.units.length || m.rubrics.length);
+      if (!plans.length) return toast('No course plan found in this file — expected the Course Plan tables (details, Syllabus Coverage, CO:PO:PSO, Assessment, Rubrics)', 'err');
+      const idx = cfCpMatch(plans, c), sel = idx >= 0 ? idx : 0, m = plans[sel];
+      c.files.courseplan = []; c.cp = { mode: 'docx', name: f.name, m, kv: {}, check: cfCpCheck(m) }; state.cpPlans = { plans, sel };
+      if (plans.length > 1 && idx < 0) toast(`“${c.name || c.code || 'This subject'}” was not found among the ${plans.length} course plans — pick it from the list`, 'err');
+    }
+    state.cfSel = 'courseplan'; state.cfFile = 0; cfRefresh(); cfPrev(true);
+    const miss = c.cp.check.filter(x => !x[1]).map(x => x[0]);
+    toast(miss.length ? `Course plan added. Not found in the file: ${miss.join('; ')}` : 'Course plan checked — all SOP sections found and added', miss.length ? 'err' : undefined);
+  } catch (err) { toast(err.message || 'Could not read the course plan', 'err'); }
+});
+
 /* ---------- save / open / list ---------- */
 function cfSave() {
   const c = state.cf;
@@ -859,7 +1135,7 @@ function cfListHTML(school, dept, head, can) {
   const tot = CF_SECTIONS.length;
   return `${head}<div class="card"><div class="card-head"><h3>${list.length} subject${list.length === 1 ? '' : 's'}</h3>${btn}</div>
   ${list.length ? `<div class="table-wrap"><table class="tbl"><thead><tr><th>Subject</th><th>Code</th><th>Faculty</th><th>Class · Sem</th><th>Course file</th><th></th></tr></thead><tbody>
-    ${list.map(x => { const n = CF_SECTIONS.filter(s => ((x.files || {})[s.id] || []).length || (s.id === 'textbook' && (x.books || []).some(b => b.title && b.title.trim())) || (s.id === 'assignment' && (x.assignments || []).some(a => cfQs(a).length)) || (s.id === 'seminar' && cfQs({ topics: x.seminarTopics }).length) || CF_FIXED[s.id] || (s.id === 'timetable' && x.tt) || (s.id === 'namelist' && x.nlClass)).length;
+    ${list.map(x => { const n = CF_SECTIONS.filter(s => ((x.files || {})[s.id] || []).length || (s.id === 'textbook' && (x.books || []).some(b => b.title && b.title.trim())) || (s.id === 'assignment' && (x.assignments || []).some(a => cfQs(a).length)) || (s.id === 'seminar' && cfQs({ topics: x.seminarTopics }).length) || CF_FIXED[s.id] || (s.id === 'timetable' && x.tt) || (s.id === 'namelist' && x.nlClass) || (s.id === 'courseplan' && x.cp)).length;
       return `<tr><td><div class="title-cell" data-action="cf-open" data-id="${x.id}" style="cursor:pointer">${icon('file')} ${esc(x.name)}</div></td><td>${esc(x.code || '—')}</td><td class="small">${esc(x.faculty || '—')}</td><td class="small">${esc(x.className || '—')} · ${esc(x.semester)}</td>
       <td><span class="badge ${n === tot ? 'b-green' : n ? 'b-blue' : 'b-amber'}">${n} / ${tot} items</span></td>
       <td><div class="actions"><button class="act" title="Open / upload" data-action="cf-open" data-id="${x.id}">${icon('edit')}</button><button class="act" title="Word" data-action="cf-word-saved" data-id="${x.id}">${icon('download')}</button><button class="act" title="Print / PDF" data-action="cf-print-saved" data-id="${x.id}">${icon('printer')}</button>${can ? `<button class="act del" title="Delete" data-action="cf-del" data-id="${x.id}">${icon('trash')}</button>` : ''}</div></td></tr>`; }).join('')}
@@ -880,6 +1156,9 @@ const CourseFileActions = {
   'cf-tt-word': () => { const c = cfTtCheck(); if (c) { downloadBlob(cfMhtml(cfTtPages(c).join(''), 'Time Table'), cfFileName(c) + '_TimeTable.doc'); toast('Word document downloaded'); } },
   'cf-nl-print': () => { const c = cfNlCheck(); if (c) cfPrintHTML(cfNamePages(c).join(''), cfFileName(c) + '_NameList'); },
   'cf-nl-word': () => { const c = cfNlCheck(); if (c) { downloadBlob(cfMhtml(cfNamePages(c).join(''), 'Name List'), cfFileName(c) + '_NameList.doc'); toast('Word document downloaded'); } },
+  'cf-cp-print': () => { const c = cfCpCheckUi(); if (c) cfPrintHTML(cfCpPages(c).join(''), cfFileName(c) + '_CoursePlan'); },
+  'cf-cp-word': () => { const c = cfCpCheckUi(); if (c) { downloadBlob(cfMhtml(cfCpPages(c).join(''), 'Course Plan'), cfFileName(c) + '_CoursePlan.doc'); toast('Word document downloaded'); } },
+  'cf-cp-del': () => { const c = state.cf; c.cp = null; c.files.courseplan = []; state.cpPlans = null; cfRefresh(); cfPrev(true); },
   'cf-sem-print': () => cfSemPrint(),
   'cf-sem-word': () => cfSemWord(),
   'cf-as-add': () => { const a = state.cf.assignments; a.push({ id: Store.uid('as'), no: String(a.length + 1), topics: '' }); cfRefresh(); },
