@@ -201,8 +201,22 @@ function parseStudents(text) {
   }).filter(s => s.reg && !/^reg/i.test(s.reg));
 }
 function studentsText(list) { return list.map(s => [s.reg, s.name, s.dept].filter((x, i) => x || i < 2).join('\t')).join('\n'); }
+const PG_MCJ_2026 = `26MJC015	MANIKANDA PERUMAL
+26MJC016	AKASH R
+26MJC017	RAVIN PRAKASH T
+26PG07MJC001	SAKTHI DHIVYA R
+26PG07MJC002	THANMEEM ANSARI SNI
+26PG07MJC003	DAYANAD K
+26PG07MJC004	GURU SABARISH K
+26PG07MJC007	PRAVEEN P
+26PG07MJC009	KARTHICK S
+26PG07MJC010	VARSHA N
+26PG07MJC011	LEELA P
+26PG07MJC013	MAHADEV V
+26PG07MJC014	PRANESH C D`;
+const pgClass = () => ({ id: 'cl_pg26', name: 'I Year – M.A. Mass Communication and Journalism (PG 2026 Batch)', dept: DEFAULTS.department, year: 'I Year', students: parseStudents(PG_MCJ_2026).map(s => ({ ...s, dept: 'Mass Communication and Journalism' })) });
 function seedClasses() {
-  return [{ id: 'cl1', name: 'III Year – Visual Communication & VFX (2024 Batch)', dept: DEFAULTS.department, year: 'III Year', students: parseStudents(VISCOM_2024) }];
+  return [{ id: 'cl1', name: 'III Year – Visual Communication & VFX (2024 Batch)', dept: DEFAULTS.department, year: 'III Year', students: parseStudents(VISCOM_2024) }, pgClass()];
 }
 function naacKey(school, dept) { return school + ' | ' + dept; }
 function naacFileSet(prefix, list = [], coordinator = '') {
@@ -233,7 +247,7 @@ function buildSeed() {
 const DEFAULT_REPORT_TYPES = [
   { id: 'mom', name: 'MoM Report', desc: 'Minutes of department meetings in the IQAC format', icon: 'message', assignee: 'u1' },
   { id: 'event', name: 'Event Report', desc: 'Event report, circular, poster, photos, feedback summary and attendance', icon: 'calendar', assignee: 'u1' },
-  { id: 'coursefile', name: 'Course File', desc: 'Subject-wise course file: Text Book, Assignment, Seminar, exam documents and Time Table', icon: 'file', assignee: 'u1' },
+  { id: 'coursefile', name: 'Course File', desc: 'Subject-wise course file: Text Book, Assignment, Seminar, exam documents, Time Table and Name List', icon: 'file', assignee: 'u1' },
   { id: 'naacfiles', name: 'NAAC File Allotment', desc: 'NAAC files, file numbers and the faculty in charge of each', icon: 'archive', assignee: 'u1' },
 ];
 /* The university's schools (in website order); icon + tint for the Select School cards */
@@ -324,6 +338,7 @@ const Store = {
     { const cf = s.reportTypes.find(x => x.id === 'coursefile'), df = DEFAULT_REPORT_TYPES.find(x => x.id === 'coursefile'); if (cf && df) cf.desc = df.desc; }
     if (!this.data.moms) this.data.moms = [];
     if (!s.deptStaff) s.deptStaff = seedDeptStaff();
+    if (!s.pgClass26) { if (!this.data.classes.some(x => x.id === 'cl_pg26')) this.data.classes.push(pgClass()); s.pgClass26 = true; }
     if (s.schoolsV !== 2) { migrateSchools(this.data); s.schoolsV = 2; }
     DEPARTMENTS = s.departments;
     return this.data;
