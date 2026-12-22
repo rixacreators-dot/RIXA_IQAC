@@ -142,7 +142,10 @@ const VISCOM_STAFF = [
   ['Mr. Vignesh M', 'Assistant Professor'], ['Mr. Vishal Mithran', 'Assistant Professor'], ['Mr. Krupa R P', 'Assistant Professor'],
   ['Mr. Jomon C J', 'Assistant Professor'], ['Mr. Udhaya Kumar S V', 'Lab Assistant'], ['Mr. Risvan ul jamal K', 'Lab Assistant'],
 ];
-function seedDeptStaff() { return { [DEFAULTS.department]: VISCOM_STAFF.map(([name, designation]) => ({ name, designation })) }; }
+/* School of Liberal Arts → Department of English */
+const ENGLISH_DEPT = 'Department of English';
+const ENGLISH_STAFF = [['Dr. K. Sankar', 'Head of the Department (HoD) – English'], ['Dr. R. Kavitha', 'Assistant Professor'], ['Dr. A. Kabilath Begum', 'Assistant Professor'], ['Dr. A. Saleth Vensus Kumar', 'Assistant Professor'], ['Mrs. S. Varsha Varthini', 'Assistant Professor'], ['Mrs. S. Pankayar Chelvi', 'Assistant Professor'], ['Mrs. S. Sherin Fathma', 'Assistant Professor'], ['Ms. V. Chandrika', 'Assistant Professor'], ['Mr. D. Sinthu', 'Assistant Professor'], ['Ms. K. N. Pooja', 'Assistant Professor'], ['Mrs. M. Kowser', 'Assistant Professor']];
+function seedDeptStaff() { return { [DEFAULTS.department]: VISCOM_STAFF.map(([name, designation]) => ({ name, designation })), [ENGLISH_DEPT]: ENGLISH_STAFF.map(([name, designation]) => ({ name, designation })) }; }
 function deptStaff(dept) { return ((D().settings.deptStaff || {})[dept] || []).map(x => ({ ...x })); }
 function staffText(list) { return list.map(x => x.designation ? x.name + ' - ' + x.designation : x.name).join('\n'); }
 function parseStaffText(t) { return t.split('\n').map(l => l.trim()).filter(Boolean).map(l => { const m = l.match(/^(.*?)\s+[-–\t]\s*(.+)$/) || l.match(/^(.*?)\t+(.+)$/); return m ? { name: m[1].trim(), designation: m[2].trim() } : { name: l, designation: '' }; }); }
@@ -380,7 +383,7 @@ function schoolStyle(name) { return SCHOOL_LIST.find(x => x.name.toLowerCase() =
 function seedSchools() {
   return SCHOOL_LIST.map((x, i) => x.name === DEFAULTS.school
     ? { id: 's1', name: x.name, departments: [{ id: 'd1', name: DEFAULTS.department }] }
-    : { id: 'sc' + (i + 1), name: x.name, departments: [] });
+    : { id: 'sc' + (i + 1), name: x.name, departments: x.name === 'School of Liberal Arts' ? [{ id: 'd_eng', name: ENGLISH_DEPT }] : [] });
 }
 /* One-time move to the 10-school list: rename the old Viscom school (and the MoMs / NAAC files filed under it), add missing schools */
 function migrateSchools(data) {
@@ -454,6 +457,12 @@ const Store = {
     s.seededClasses = s.seededClasses || (s.pgClass26 ? ['cl_pg26'] : []);
     extraClasses().forEach(x => { if (!s.seededClasses.includes(x.id)) { if (!this.data.classes.some(q => q.id === x.id)) this.data.classes.push(x); s.seededClasses.push(x.id); } });
     if (s.schoolsV !== 2) { migrateSchools(this.data); s.schoolsV = 2; }
+    if (!s.englishV) {      /* Department of English under the School of Liberal Arts, with its staff (for the MoM members) */
+      const sc = s.schools.find(x => x.name === 'School of Liberal Arts');
+      if (sc && !sc.departments.some(d => d.name === ENGLISH_DEPT)) sc.departments.push({ id: 'd_eng', name: ENGLISH_DEPT });
+      s.deptStaff = s.deptStaff || {}; if (!(s.deptStaff[ENGLISH_DEPT] || []).length) s.deptStaff[ENGLISH_DEPT] = ENGLISH_STAFF.map(([name, designation]) => ({ name, designation }));
+      s.englishV = 1;
+    }
     DEPARTMENTS = s.departments;
     return this.data;
   },
