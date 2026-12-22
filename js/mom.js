@@ -135,6 +135,12 @@ function deriveActions(agenda) {
   });
   return out.slice(0, 6);
 }
+/* Action Taken without AI: one point per agenda item (from its discussion, or a general follow-up line) */
+function offlineActions(m) {
+  const base = deriveActions(m.agenda), done = new Set(base.map(x => x.split(':')[0]));
+  const extra = m.agenda.filter(a => a.title.trim() && !done.has(a.title)).map(a => `The HOD and faculty members to take the necessary follow-up action on “${a.title.trim()}” as discussed in the meeting.`);
+  const out = [...base, ...extra].slice(0, 6); while (out.length < 3) out.push(''); return out;
+}
 function parseMoM(raw) {
   const text = raw.replace(/\r/g, '').replace(/\u00a0/g, ' ');
   const lines = text.split('\n').map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
@@ -657,9 +663,9 @@ const MomActions = {
   'mom-member-del': el => { state.mom.members.splice(+el.dataset.i, 1); momRefresh(); },
   'mom-action-ai': el => {
     const m = state.mom; if (!m.agenda.some(a => a.title.trim())) return toast('Add the agenda items first', 'err');
-    if (!aiEnabled()) { m.actions = deriveActions(m.agenda); while (m.actions.length < 3) m.actions.push(''); momRefresh(); return toast('Offline mode used. Add an API key in Settings → AI Assistant for AI-written action points.', 'err'); }
+    if (!aiEnabled()) { m.actions = offlineActions(m); momRefresh(); return toast('Offline mode used. Add an API key in Settings → AI Assistant for AI-written action points.', 'err'); }
     state.momActRuns = (state.momActRuns || 0) + 1;
-    momBusy(el, 'Writing…', async () => { await aiGenerateActions(m, state.momInstr, state.momActRuns); momRefresh(); toast('Action Taken written by ' + ({ openai: 'ChatGPT', gemini: 'Gemini', anthropic: 'Claude' }[aiProvider()] || 'AI') + ' — review, then Save MoM'); });
+    momBusy(el, 'Writing…', async () => { try { await aiGenerateActions(m, state.momInstr, state.momActRuns); } catch (e) { m.actions = offlineActions(m); momRefresh(); throw new Error(e.message + ' — the Action Taken points were written from the agenda instead (offline), so the section is filled in.'); } momRefresh(); toast('Action Taken written by ' + ({ openai: 'ChatGPT', gemini: 'Gemini', anthropic: 'Claude' }[aiProvider()] || 'AI') + ' — review, then Save MoM'); });
   },
   'mom-action-add': () => { state.mom.actions.push(''); momRefresh(); },
   'mom-action-del': el => { state.mom.actions.splice(+el.dataset.i, 1); momRefresh(); },
