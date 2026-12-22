@@ -736,20 +736,22 @@ function cfNamePages(c) {
 }
 /* read a class list from a PDF / Word / text file: "1 NAME REG" or "1 REG NAME" rows */
 async function cfParseNameList(file) {
-  let lines;
-  if (/\.pdf$/i.test(file.name) || file.type === 'application/pdf') lines = (await cfPdfPages(file)).flatMap(items => cfTtLines(items).map(l => l.text));
-  else lines = (await cfFileText(file)).split(/\r?\n/);
-  lines = lines.map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  let lines, head = [];
+  if (/\.pdf$/i.test(file.name) || file.type === 'application/pdf') {
+    lines = (await cfPdfText(file)).split(/\r?\n/);   /* table-aware: a row whose cells sit at slightly different heights stays together */
+    head = cfTtLines((await cfPdfPages(file))[0] || []).map(l => l.text);
+  } else lines = (await cfFileText(file)).split(/\r?\n/);
+  lines = lines.map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean); head = head.map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
   const students = [], seen = new Set();
   lines.forEach(l => {
-    const m = l.match(/^(\d{1,3})[.)]?\s+(.+)$/); if (!m) return;
-    const tk = m[2].split(' '), ri = tk.findIndex(t => /^(?=.*\d{2,})(?=.*[A-Za-z])[A-Za-z0-9]{6,}$/.test(t));
-    if (ri < 0) return;
+    const m = l.match(/^(?:(\d{1,3})[.)]?\s+)?(.+)$/); if (!m) return;
+    const tk = m[2].split(' ').filter(t => !/^(Enrolled|Active|Regular|Present)$/i.test(t)), ri = tk.findIndex(t => /^(?=.*\d{2,})(?=.*[A-Za-z])[A-Za-z0-9]{6,}$/.test(t));
+    if (ri < 0 || (!m[1] && ri !== 0)) return;   /* without a serial number the register number must start the row */
     const reg = tk[ri], name = tk.filter((_, i) => i !== ri).join(' ').trim();
     if (name && !seen.has(reg)) { seen.add(reg); students.push({ reg, name, dept: '' }); }
   });
-  const cl = lines.find(l => /^class\s*:/i.test(l)), head = lines.find(l => !/^\d/.test(l) && !/^(s\.?\s*no|name list)/i.test(l) && l.length > 5);
-  return { students, name: (cl ? cl.replace(/^class\s*:\s*/i, '') : head || file.name.replace(/\.[^.]+$/, '')).trim() };
+  const src = head.length ? head : lines, cl = src.find(l => /^class\s*:/i.test(l)), stop = src.findIndex(l => /^(\d|s\.?\s*no\b|register|reg\b)/i.test(l)), pre = stop < 0 ? src : src.slice(0, stop), ttl = pre.find(l => l.length > 5 && !/^(name list|name\b|student)/i.test(l));
+  return { students, name: (cl ? cl.replace(/^class\s*:\s*/i, '') : ttl || file.name.replace(/\.[^.]+$/, '')).trim() };
 }
 function cfNlHTML(c) {
   const all = D().classes || [], mine = all.filter(x => !x.dept || x.dept === c.department), list = mine.length ? mine : all, cls = cfNameClass(c);
