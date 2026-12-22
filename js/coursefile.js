@@ -51,7 +51,7 @@ function cfAY() { const d = new Date(), y = d.getMonth() >= 5 ? d.getFullYear() 
 function cfBlank() {
   const c = (state.cfCtx || {}), s = D().settings;
   return { id: null, school: c.school || s.school, department: c.department || s.department, code: '', name: '', faculty: '', className: '', semester: 'V', year: cfAY(), credits: '',
-    books: [{ title: '', author: '', publisher: '', edition: '', yr: '' }], notes: '', assignments: [], seminarTopics: '', tt: null, nlClass: '', files: Object.fromEntries(CF_SECTIONS.map(x => [x.id, []])) };
+    books: [{ title: '', author: '', publisher: '', edition: '', yr: '' }], notes: '', assignments: [], seminarTopics: '', tt: null, nlClass: '', nlManual: false, nlWhy: '', files: Object.fromEntries(CF_SECTIONS.map(x => [x.id, []])) };
 }
 function cfCount(c, sec) { if (CF_FIXED[sec]) return 1; if (sec === 'timetable') return c.tt && c.tt.cols ? 1 : 0; if (sec === 'namelist') return c.nlClass ? 1 : 0; return (c.files[sec] || []).length + (sec === 'assignment' ? (c.assignments || []).filter(a => cfQs(a).length).length : 0) + (sec === 'seminar' && cfQs({ topics: c.seminarTopics }).length ? 1 : 0) + (sec === 'textbook' ? c.books.filter(b => b.title.trim()).length : 0); }
 function cfQs(a) { return String(a.topics || '').split('\n').map(t => t.trim().replace(/^\d+[.)]\s*/, '')).filter(Boolean); }
@@ -370,7 +370,7 @@ function cfRefresh() { cfPrev(); cfPrevAfter(); if ($('#cfForm')) { const y = $(
 document.addEventListener('input', ev => {
   const t = ev.target, c = state.cf;
   if (!c || !t.closest || !t.closest('#cfForm')) return;
-  if (t.dataset.cf) c[t.dataset.cf] = t.value;
+  if (t.dataset.cf) { c[t.dataset.cf] = t.value; if (['className', 'semester', 'year', 'department'].includes(t.dataset.cf)) { cfApplyAutoClass(c); cfNlSync(); } }
   else if (t.dataset.cfAs !== undefined) c.assignments[+t.dataset.cfAs][t.dataset.k] = t.value;
   else if (t.dataset.cfBook !== undefined) c.books[+t.dataset.cfBook][t.dataset.k] = t.value;
   else if (c.tt && t.dataset.tt !== undefined) c.tt[t.dataset.tt] = t.value;
@@ -667,6 +667,7 @@ function cfTtApply(tt, c, idx) {
   const abbrs = tt.courses.filter(x => x.pg === cr.pg).map(x => x.abbr); tt.cells = {};
   Object.keys(pg.raw).forEach(k => { if (cfCellAbbrs(pg.raw[k], abbrs).includes(cr.abbr)) tt.cells[k] = cr.abbr; });
   const { pg: _p, ...course } = cr; tt.course = course;
+  c.tt = tt; cfApplyAutoClass(c);
   return tt;
 }
 document.addEventListener('change', async ev => {
@@ -720,6 +721,48 @@ function cfTtHTML(c) {
 }
 function cfTtCheck() { const c = state.cf; if (!cfTtPages(c).length) { toast('Upload the time table (or add a blank one) first', 'err'); return null; } return c; }
 
+/* ---------- pick the Name List class by itself: from the time table's class line (else the Class / Semester typed above) ---------- */
+const CF_ROM = { I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6, VII: 7, VIII: 8 };
+const CF_STOP = /^(com|dept|department|of|and|the|class|year|sem|semester|with|for|batch|section|programme|school|iii|iv|vii|viii)$/;
+function cfClassYear(c) {
+  const line = String((c.tt && c.tt.classLine) || '').replace(/^Class\s*:\s*/i, ''), own = String(c.className || '');
+  let m = own.match(/\b(IV|III|II|I)\s*Year\b/i); if (m) return CF_ROM[m[1].toUpperCase()];
+  m = (line + ' ' + own).match(/\b(VIII|VII|VI|IV|V|III|II|I)\s*Sem(?:ester)?\b/i); if (m) return Math.ceil(CF_ROM[m[1].toUpperCase()] / 2);
+  m = line.match(/\b(IV|III|II|I)\b(?=\s*\/)/i); if (m) return CF_ROM[m[1].toUpperCase()];
+  m = line.match(/\b(IV|III|II|I)\s*Year\b/i); if (m) return CF_ROM[m[1].toUpperCase()];
+  return (c.tt || own.trim()) && CF_ROM[c.semester] ? Math.ceil(CF_ROM[c.semester] / 2) : 0;
+}
+function cfClassWords(s) {
+  const w = String(s).toLowerCase().replace(/viscom/g, 'visual communication').split(/[^a-z0-9]+/).filter(x => x.length > 2 && !CF_STOP.test(x));
+  return [...new Set(w)];
+}
+function cfAutoClass(c) {
+  const line = String((c.tt && c.tt.classLine) || '').replace(/^Class\s*:\s*/i, ''), own = String(c.className || '').trim();
+  if (!c.tt && !own) return null;
+  const year = cfClassYear(c), words = cfClassWords(line + ' ' + own), ay = String(c.year || '').match(/(\d{4})/), batch = ay && year ? String(+ay[1] - year + 1) : '';
+  let best = null;
+  (D().classes || []).forEach(cl => {
+    const cy = (String(cl.year || cl.name).match(/\b(IV|III|II|I)\s*Year\b/i) || [])[1], cyr = cy ? CF_ROM[cy.toUpperCase()] : 0, cw = cfClassWords(cl.name);
+    const common = words.filter(w => cw.includes(w));
+    if (words.length && !common.length) return;                      /* another programme */
+    if (year && cyr && year !== cyr) return;                          /* another year */
+    const s = (year && cyr ? 6 : 0) + common.length + (cl.dept === c.department ? 1 : 0) + (batch && cl.name.includes(batch) ? 2 : 0);
+    if (s >= 6 && (!best || s > best.s)) best = { s, id: cl.id, why: (c.tt ? 'time table' : 'subject details') + ': ' + (year ? ['', 'I', 'II', 'III', 'IV'][year] + ' Year' : '') + (common.length ? ' · ' + common.join(', ') : '') };
+  });
+  return best;
+}
+function cfApplyAutoClass(c) {
+  if (c.nlManual) return;
+  const r = cfAutoClass(c);
+  if (r) { c.nlClass = r.id; c.nlWhy = r.why; } else c.nlWhy = '';
+}
+const cfNlHintHTML = c => c.nlWhy && !c.nlManual && c.nlClass ? '<span class="badge b-green">' + icon('check') + ' Class picked automatically from the ' + esc(c.nlWhy) + '</span>' : (c.tt && !c.nlClass && c.tt.classLine && !c.nlManual) ? '<span class="badge b-amber">No class in the app matches “' + esc(String(c.tt.classLine).replace(/^Class\s*:\s*/i, '')) + '” — upload its name list below</span>' : '<span class="muted small">Class is picked automatically from the time table / class details. Choose another here if needed.</span>';
+function cfNlSync() {
+  const c = state.cf; if (!c) return;
+  const s = $('[data-change="cf-nl-class"]'); if (s) s.value = c.nlClass || '';
+  const h = $('#cfNlHint'); if (h) h.innerHTML = cfNlHintHTML(c);
+  cfPrev();
+}
 /* ---------- Name List: the class list of the chosen class, in the department's SOP format ---------- */
 const cfNameClass = c => (D().classes || []).find(x => x.id === c.nlClass) || null;
 function cfNamePages(c) {
@@ -756,6 +799,7 @@ async function cfParseNameList(file) {
 function cfNlHTML(c) {
   const all = D().classes || [], mine = all.filter(x => !x.dept || x.dept === c.department), list = mine.length ? mine : all, cls = cfNameClass(c);
   return `<div class="cf-books"><div class="muted small">Pick the class — the Name List is made in the department's SOP format with the subject details above. Classes are kept in <a href="#/settings">Settings → Classes &amp; Students</a>.</div>
+    <div id="cfNlHint">${cfNlHintHTML(c)}</div>
     <div class="field"><label>Class ${cls ? `<span class="muted small">· ${cls.students.length} students</span>` : ''}</label><select class="mom-input" data-change="cf-nl-class"><option value="">— Select class —</option>${list.map(x => `<option value="${x.id}" ${x.id === c.nlClass ? 'selected' : ''}>${esc(x.name)} (${x.students.length})</option>`).join('')}</select></div>
     <div class="btn-group"><label class="btn sm primary" style="cursor:pointer">${icon('upload')} Upload name list (PDF / Word) → class<input type="file" accept=".pdf,.docx,.txt,application/pdf" hidden data-change="cf-nlq"></label><button class="btn sm" data-action="cf-nl-word">${icon('download')} Word</button><button class="btn sm" data-action="cf-nl-print">${icon('printer')} Print / PDF</button></div></div>`;
 }
@@ -768,7 +812,7 @@ function cfNlCheck() {
 document.addEventListener('change', async ev => {
   const t = ev.target, c = state.cf;
   if (!c || !t.dataset) return;
-  if (t.dataset.change === 'cf-nl-class') { c.nlClass = t.value; state.cfSel = 'namelist'; cfRefresh(); cfPrev(true); return; }
+  if (t.dataset.change === 'cf-nl-class') { c.nlManual = !!t.value; c.nlClass = t.value; if (!t.value) cfApplyAutoClass(c); state.cfSel = 'namelist'; cfRefresh(); cfPrev(true); return; }
   if (t.dataset.change !== 'cf-nlq' || !t.files[0]) return;
   const f = t.files[0]; t.value = '';
   try {
@@ -776,7 +820,7 @@ document.addEventListener('change', async ev => {
     const r = await cfParseNameList(f);
     if (!r.students.length) return toast('No students found — each row needs a serial number, a register number and a name', 'err');
     const cl = { id: Store.uid('cl'), name: r.name, dept: c.department, year: '', students: r.students };
-    D().classes.push(cl); Store.save(); c.nlClass = cl.id; state.cfSel = 'namelist'; cfRefresh(); cfPrev(true);
+    D().classes.push(cl); Store.save(); c.nlClass = cl.id; c.nlManual = true; state.cfSel = 'namelist'; cfRefresh(); cfPrev(true);
     toast(`${r.students.length} students added as the class “${r.name}”`);
   } catch (err) { toast(err.message || 'Could not read the name list', 'err'); }
 });
