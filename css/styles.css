@@ -656,3 +656,4 @@ body.cf-fs { overflow: hidden; }
 .mom-layout:has(#cfPreview) > :first-child .btn-group { flex-wrap: wrap; }
 .mom-layout:has(#cfPreview) > :first-child .cf-sec, .mom-layout:has(#cfPreview) > :first-child .card { min-width: 0; overflow-wrap: anywhere; }
 .mom-layout:has(#cfPreview) .mom-preview-card { align-self: start; }
+.mom-layout:has(#cfPreview) > :first-child .btn { max-width: 100%; white-space: normal; text-align: left; }

@@ -1640,7 +1640,7 @@ document.addEventListener('change', async ev => {
       idx.courses.push({ title: nm, key: nm, code: '', sem: '', prog: '', s0: 0, hl: 0, isHead: false, start: 1, end: src.total || 1, e0: src.lines.length - 1 });
     }
     state.syl = { src, file: f, courses: idx.courses, total: idx.total, sel: -1 };
-    const k = cfSylMatch(idx.courses, c);
+    const k = idx.courses.length === 1 ? 0 : cfSylMatch(idx.courses, c);   /* a file with one course is that subject's syllabus */
     if (k < 0) { state.cfSel = 'syllabus'; cfRefresh(); cfPrev(true); return toast('“' + (c.name || c.code || 'This subject') + '” was not found among the ' + idx.courses.length + ' courses — pick it from the list', 'err'); }
     await cfSylApply(c, k);
   } catch (err) { toast('Syllabus: ' + (err.message || 'could not read the file'), 'err'); }
