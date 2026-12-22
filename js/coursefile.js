@@ -743,7 +743,8 @@ function cfTtApply(tt, c, idx) {
   const pg = tt.pages[cr.pg];
   tt.sel = idx; tt.deptLine = pg.deptLine; tt.ayLine = pg.ayLine; tt.classLine = pg.classLine; tt.cols = pg.cols; tt.days = pg.days;
   const abbrs = tt.courses.filter(x => x.pg === cr.pg).map(x => x.abbr); tt.cells = {};
-  Object.keys(pg.raw).forEach(k => { if (cfCellAbbrs(pg.raw[k], abbrs).includes(cr.abbr)) tt.cells[k] = cr.abbr; });
+  const twin = abbrs.filter(x => x === cr.abbr).length > 1, fac = String(cr.faculty || '').replace(/\b(Mr|Ms|Mrs|Dr|Prof)\.?\s+/gi, '').replace(/\s+/g, ' ').trim().toLowerCase();   /* the same abbreviation taught by two faculty: take the hours of this one */
+  Object.keys(pg.raw).forEach(k => { if (cfCellAbbrs(pg.raw[k], abbrs).includes(cr.abbr) && (!twin || !fac || pg.raw[k].replace(/\s+/g, ' ').toLowerCase().includes(fac))) tt.cells[k] = cr.abbr; });
   const { pg: _p, ...course } = cr; tt.course = course;
   c.tt = tt; cfApplyAutoClass(c);
   return tt;

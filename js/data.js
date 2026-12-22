@@ -317,7 +317,16 @@ RCAS2025BVC021	AKILRAJ S
 RCAS2025BVC022	AKASH G`;
 const viscomClass = (id, name, year, text) => ({ id, name, dept: DEFAULTS.department, year, students: parseStudents(text).map(s => ({ ...s, dept: 'Visual Communication' })) });
 const pgClass = () => ({ id: 'cl_pg26', name: 'I Year – M.A. Mass Communication and Journalism (PG 2026 Batch)', dept: DEFAULTS.department, year: 'I Year', students: parseStudents(PG_MCJ_2026).map(s => ({ ...s, dept: 'Mass Communication and Journalism' })) });
-const extraClasses = () => [pgClass(), viscomClass('cl_v1_2026', 'I Year – Visual Communication (2026 Batch)', 'I Year', VISCOM_Y1_2026), viscomClass('cl_v2_2025', 'II Year – Visual Communication (2025 Batch)', 'II Year', VISCOM_Y2_2025)];
+const PG_MCJ_2025 = `25MJC002	SHAFANA
+25MJC003	RAKSHITAA
+25MJC006	AISHWARYA LAKSHMI
+25MJC008	SAKTHIVEL
+25MJC009	SIVAGANESH
+25MJC013	AKILESH
+25MJC014	PRABHAKARAN
+25MJC016	RAM KUMAR`;
+const pg25Class = () => ({ id: 'cl_pg25', name: 'II Year – M.A. Mass Communication and Journalism (PG 2025 Batch)', dept: DEFAULTS.department, year: 'II Year', students: parseStudents(PG_MCJ_2025).map(s => ({ ...s, dept: 'Mass Communication and Journalism' })) });
+const extraClasses = () => [pgClass(), pg25Class(), viscomClass('cl_v1_2026', 'I Year – Visual Communication (2026 Batch)', 'I Year', VISCOM_Y1_2026), viscomClass('cl_v2_2025', 'II Year – Visual Communication (2025 Batch)', 'II Year', VISCOM_Y2_2025)];
 function seedClasses() {
   return [{ id: 'cl1', name: 'III Year – Visual Communication & VFX (2024 Batch)', dept: DEFAULTS.department, year: 'III Year', students: parseStudents(VISCOM_2024) }, ...extraClasses()];
 }
