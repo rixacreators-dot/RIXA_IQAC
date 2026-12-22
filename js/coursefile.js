@@ -1346,29 +1346,42 @@ document.addEventListener('keydown', ev => {
   else if (ev.key === '-') { state.cfZoom = Math.max(0.4, (state.cfZoom || 1) / 1.2); cfFitPages(); cfPvMark(); }
 });
 
+document.addEventListener('change', ev => {
+  const t = ev.target; if (!t || t.type !== 'file' || !t.dataset || !/^cf-/.test(t.dataset.change || '') || !t.files) return;
+  const bad = [...t.files].filter(f => f.size === 0); if (!bad.length) return;
+  ev.stopImmediatePropagation(); t.value = '';
+  toast('“' + bad[0].name + '” is empty (0 bytes) — the download or copy did not finish. Download / copy it again to a normal folder (not an online-only cloud folder) and select it again.', 'err');
+}, true);
 /* ---------- Syllabus: add the whole syllabus book; only this subject's pages are picked out (by subject name / code) ---------- */
 /* the pages of a syllabus PDF, grouped by course: a course starts on the page that has the course heading table and "COURSE OUTCOMES";
    the pages after it (the CO–PO mapping …) belong to it until the next course starts */
 async function cfSyllabusIndex(file) {
-  const pages = await cfPdfPages(file), lines = pages.map(items => cfTtLines(items).map(l => l.text)), courses = [];
+  const pages = await cfPdfPages(file), lines = pages.map(items => cfTtLines(items).map(l => l.text)), starts = [];
+  const HDR = /Subject\s+(Subject\s+)?Title|Course\s*Code\s+Course\s*Title|Credit\s+(Lecture|L\b)/i, HEAD = /^[A-Z0-9][A-Z0-9 ()&.,'\/–-]{3,80}$/, BAD = /^(SEMESTER|UNIT|REFERENCES?|OBJECTIVE|GOAL|COURSE OUTCOME|LIST OF|MAPPING|TEXT ?BOOK|VISION|MISSION|PEO|PROGRAM|SYLLABUS)|\bPAGE\b|REGULATION|COLLEGE/i;
+  const hasCO = i => [i, i + 1, i + 2].some(k => lines[k] && /Course Outcome/i.test(lines[k].join('\n')));
   lines.forEach((ln, i) => {
-    const joined = ln.join('\n'); if (!/COURSE OUTCOMES/i.test(joined)) return;
-    const h = ln.findIndex(l => /Course\s*Code\s+Course\s*Title/i.test(l)); if (h < 0) return;
-    const row = ln[h + 1] || '', m = row.match(/^(?:([A-Z0-9][A-Z0-9-]{4,})\s+)?(.+?)\s+(\d+)\s+(\d+|–|-)\s+(\d+|–|-)\s+(\d+|–|-)\s+(.+)$/);
-    let code = m && m[1] && /\d/.test(m[1]) ? m[1] : '', title = (m ? (m[1] && !code ? m[1] + ' ' + m[2] : m[2]) : row.replace(/\s+\d+.*$/, '')).trim();
+    const h = ln.findIndex(l => HDR.test(l)); if (h < 0 || !hasCO(i)) return;
+    let title = '', code = '', sem = (ln.find(l => /^SEMESTER\s*[–-]/i.test(l)) || '').trim(), prog = ((ln.find(l => /\bPage\s*\|/.test(l)) || '').replace(/^.*Page\s*\|\s*/, '')).trim();
+    const before = (ln[h - 1] || '').trim();
+    if (h >= 1 && HEAD.test(before) && before === before.toUpperCase() && !BAD.test(before)) title = before;     /* style 1: the course name is a capital-letter heading above the table */
+    else {                                                                                                     /* style 2: it is the first row of the table */
+      const row = ln[h + 1] || '', m = row.match(/^(?:([A-Z0-9][A-Z0-9-]{4,})\s+)?(.+?)\s+(\d+)\s+(\d+|–|-)\s+(\d+|–|-)\s+(\d+|–|-)\s+(.+)$/);
+      code = m && m[1] && /\d/.test(m[1]) ? m[1] : ''; title = (m ? (m[1] && !code ? m[1] + ' ' + m[2] : m[2]) : row.replace(/\s+\d+.*$/, '')).trim();
+    }
     if (!title) return;
-    const sem = (ln.find(l => /^SEMESTER\s*[–-]/i.test(l)) || '').trim(), prog = ((ln.find(l => /\bPage\s*\|/.test(l)) || '').replace(/^.*Page\s*\|\s*/, '')).trim();
-    courses.push({ title, code, sem, prog, start: i + 1, end: i + 1 });
+    const key = title.replace(/\s*[–-]\s*(CORE|ELECTIVE|ALLIED|SKILL ENHANCEMENT|VALUE ADDED)(\s+(PRACTICAL|THEORY))?\s*$/i, '').replace(/\s+CORE\s+PRACTICAL\s*$/i, ' PRACTICAL').replace(/\s*\(THEORY\)\s*/i, ' ').trim();
+    starts.push({ title, key, code, sem, prog, start: i + 1, end: i + 1, h });
   });
-  courses.forEach((x, k) => { const nxt = k + 1 < courses.length ? courses[k + 1].start - 1 : pages.length; x.end = Math.max(x.start, Math.min(nxt, x.start + 3)); });
-  return { courses, total: pages.length };
+  starts.forEach((x, k) => { const nx = starts[k + 1]; const end = nx ? (nx.start === x.start ? x.start : (nx.h > 4 ? nx.start : nx.start - 1)) : pages.length; x.end = Math.max(x.start, Math.min(end, x.start + 5)); });
+  return { courses: starts, total: pages.length };
 }
 function cfSylScore(x, c) {
-  const nm = cfNorm(c.name), cd = String(c.code || '').toUpperCase(), cw = cfWordsOf(c.name), xt = cfNorm(x.title); let s = 0;
+  const nm = cfNorm(c.name), cd = String(c.code || '').toUpperCase(), cw = cfWordsOf(c.name), xt = cfNorm(x.key || x.title); let s = 0;
   if (cd && x.code && x.code.toUpperCase() === cd) s = 10;
   else if (nm && xt === nm) s = 9;
   else if (nm && xt && (xt.includes(nm) || nm.includes(xt))) s = 7;
-  else { const tw = cfWordsOf(x.title), common = cw.filter(w => tw.includes(w)).length; if (cw.length && common) s = 6 * common / Math.max(cw.length, tw.length); }
+  else { const tw = cfWordsOf(x.key || x.title), common = cw.filter(w => tw.includes(w)).length; if (cw.length && common) s = 6 * common / Math.max(cw.length, tw.length); }
+  if (s >= 5) { const wantP = /\(P\)|practical|\blab\b/i.test(c.name) || /P$/i.test(c.code || ''); s += wantP === /PRACTICAL/i.test(x.title) ? 0.5 : -0.5; }   /* theory vs practical of the same subject */
   if (s >= 2) { const hint = cfClassWords((c.tt ? c.tt.classLine : '') + ' ' + (c.className || '')), pw = cfClassWords(x.prog + ' ' + x.sem); s += 0.1 * hint.filter(w => pw.includes(w)).length; }
   return s;
 }
@@ -1400,7 +1413,7 @@ function cfSylHTML(c) {
   let pick = '';
   if (s) {
     const sc = s.courses.map((x, i) => [i, cfSylScore(x, c)]), good = sc.filter(([, v]) => v >= 2).sort((a, b) => b[1] - a[1]).map(([i]) => i), rest = s.courses.map((_, i) => i).filter(i => !good.includes(i));
-    const opt = i => { const x = s.courses[i]; return '<option value="' + i + '" ' + (i === s.sel ? 'selected' : '') + '>' + esc(x.title) + ' · ' + esc((x.prog || '').slice(0, 40)) + (x.sem ? ' · ' + esc(x.sem.replace(/\s*\|.*$/, '')) : '') + ' · p.' + x.start + (x.end > x.start ? '–' + x.end : '') + '</option>'; };
+    const opt = i => { const x = s.courses[i]; return '<option value="' + i + '" ' + (i === s.sel ? 'selected' : '') + '>' + esc(x.title) + (x.prog ? ' · ' + esc(x.prog.slice(0, 40)) : '') + (x.sem ? ' · ' + esc(x.sem.replace(/\s*\|.*$/, '')) : '') + ' · p.' + x.start + (x.end > x.start ? '–' + x.end : '') + '</option>'; };
     pick = '<div class="field"><label>Course in this syllabus (' + s.courses.length + ' courses in ' + s.total + ' pages)</label><select class="mom-input" data-change="cf-syl-pick"><option value="">— Select —</option>' + (good.length ? '<optgroup label="Matching your subject">' + good.map(opt).join('') + '</optgroup>' : '') + '<optgroup label="All courses">' + rest.map(opt).join('') + '</optgroup></select></div>';
   }
   return '<div class="cf-books"><div class="muted small">Add the whole syllabus file (any size). Only this subject\'s pages are picked out by the Subject Name / Code above, and placed in the SOP format.</div>'
