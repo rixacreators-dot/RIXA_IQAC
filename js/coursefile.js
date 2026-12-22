@@ -33,7 +33,8 @@ const CF_SECTIONS = CF_NOW.map(id => CF_ALL.find(x => x.id === id));
 /* Theory / Practical: the Lab Manual is only for practical subjects */
 const CF_STYPES = ['Theory', 'Practical', 'Theory / Practical'];
 const cfIsPr = c => /practical/i.test((c && c.stype) || '');
-const cfVis = c => CF_SECTIONS.filter(x => x.id !== 'labmanual' || cfIsPr(c) || ((c && c.files && c.files.labmanual) || []).length);
+const CF_PR_HIDE = ['tbook', 'addfile', 'assignment', 'seminar', 'prevqp'];   /* not needed for a purely practical subject */
+const cfVis = c => CF_SECTIONS.filter(x => x.id === 'labmanual' ? (cfIsPr(c) || ((c && c.files && c.files.labmanual) || []).length) : !(c && c.stype === 'Practical' && CF_PR_HIDE.includes(x.id)));
 const CF_MAX_BIG = 50 * 1024 * 1024;   /* files kept in Supabase Storage (up to 50 MB each) */
 const CF_MAX_FILE = 1.5 * 1024 * 1024, CF_MAX_TOTAL = 3.2e6;   /* bytes of stored text per subject (cloud rows must stay under ~4.5 MB) */
 const CF_SEMS = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII'];
@@ -237,12 +238,13 @@ function cfPages(c) {
   const pages = [];
   cfAfPages(c, 'syllabus').forEach(p => pages.push(p));
   if (cfVis(c).some(x => x.id === 'labmanual')) cfAfPages(c, 'labmanual').forEach(p => pages.push(p));
-  cfAfPages(c, 'tbook').forEach(p => pages.push(p));
-  cfAfPages(c, 'addfile').forEach(p => pages.push(p));
-  (c.assignments || []).forEach(a => { if (cfQs(a).length) cfAssignPagesArr(c, a).forEach(p => pages.push(p)); });
-  cfSemPages(c).forEach(p => pages.push(p));
+  const V = id => cfVis(c).some(x => x.id === id);
+  if (V('tbook')) cfAfPages(c, 'tbook').forEach(p => pages.push(p));
+  if (V('addfile')) cfAfPages(c, 'addfile').forEach(p => pages.push(p));
+  if (V('assignment')) (c.assignments || []).forEach(a => { if (cfQs(a).length) cfAssignPagesArr(c, a).forEach(p => pages.push(p)); });
+  if (V('seminar')) cfSemPages(c).forEach(p => pages.push(p));
   Object.keys(CF_FIXED).forEach(sec => { if (CF_NOW.includes(sec)) pages.push(cfFixedPage(sec)); });
-  cfAfPages(c, 'prevqp').forEach(p => pages.push(p));
+  if (V('prevqp')) cfAfPages(c, 'prevqp').forEach(p => pages.push(p));
   cfTtPages(c).forEach(p => pages.push(p));
   cfNamePages(c).forEach(p => pages.push(p));
   cfCpPages(c).forEach(p => pages.push(p));
