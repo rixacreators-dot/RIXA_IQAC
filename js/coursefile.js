@@ -8,6 +8,7 @@
 /* All SOP items. Only CF_SECTIONS are shown for now; the rest are added back one by one (move an entry from CF_LATER into CF_SECTIONS). */
 const CF_ALL = [
   { id: 'syllabus', name: 'Syllabus', hint: 'This subject\'s syllabus, picked out of the whole syllabus book', icon: 'book' },
+  { id: 'labmanual', name: 'Lab Manual', hint: 'Practical subjects — this subject\'s lab manual, picked out of the department lab manual book', icon: 'clipboard' },
   { id: 'tbook', name: 'Text Book', hint: 'Text book — the pages you choose (1–5 by default), in the SOP format', icon: 'file' },
   { id: 'prevqp', name: 'Previous Year Question Paper', hint: 'Previous year question paper(s) — shown, printed and downloaded in the SOP format', icon: 'file' },
   { id: 'addfile', name: 'Add File', hint: 'Any document — shown, printed and downloaded in the SOP format', icon: 'upload' },
@@ -25,7 +26,7 @@ const CF_ALL = [
   { id: 'qpaper', name: 'Question Paper', hint: 'Question papers with the scheme / answer key', icon: 'file' },
   { id: 'cia', name: 'CIA', hint: 'Continuous Internal Assessment — papers, marks and analysis', icon: 'check' },
 ];
-const CF_NOW = ['syllabus', 'tbook', 'addfile', 'assignment', 'seminar', 'markdist', 'qppattern', 'prevqp', 'timetable', 'namelist', 'courseplan'];
+const CF_NOW = ['syllabus', 'labmanual', 'tbook', 'addfile', 'assignment', 'seminar', 'markdist', 'qppattern', 'prevqp', 'timetable', 'namelist', 'courseplan'];
 /* official documents that are the same for every subject: shown, printed and downloaded exactly as issued */
 const CF_FIXED = { markdist: 'assets/cf/internal-marks.jpg', qppattern: 'assets/cf/ese-pattern.jpg' };
 const CF_SECTIONS = CF_NOW.map(id => CF_ALL.find(x => x.id === id));
@@ -231,6 +232,7 @@ function cfBookHTML(c) {
 function cfPages(c) {
   const pages = [];
   cfAfPages(c, 'syllabus').forEach(p => pages.push(p));
+  cfAfPages(c, 'labmanual').forEach(p => pages.push(p));
   cfAfPages(c, 'tbook').forEach(p => pages.push(p));
   cfAfPages(c, 'addfile').forEach(p => pages.push(p));
   (c.assignments || []).forEach(a => { if (cfQs(a).length) cfAssignPagesArr(c, a).forEach(p => pages.push(p)); });
@@ -263,7 +265,7 @@ function cfSheets(c) {
 }
 function cfPvBody(c) {
   const sec = cfSel(), hasFile = (c.files[sec] || []).length;
-  if (AF_SECS.includes(sec)) { const p = cfAfPages(c, sec); return p.length ? `<div id="cfPvSheets">${p.join('')}</div><div id="cfPvTop"></div>` : (sec === 'syllabus' ? cfEmpty('No syllabus yet', 'Click “Add Syllabus” and choose the whole syllabus PDF — this subject\'s pages are picked out by the Subject Name / Code and shown here in the SOP format.') : sec === 'tbook' ? cfEmpty('No text book yet', 'Choose the page range (1–5 by default), then click “Add Text Book” and select the text book PDF — those pages show here in the SOP format.') : sec === 'prevqp' ? cfEmpty('No question paper yet', 'Click “Add Question Paper” and choose the previous year question paper (PDF, image or Word) — it shows here in the SOP format.') : cfEmpty('No file yet', 'Click “Add File” and choose a PDF, image or Word file — it shows here in the SOP format.')); }
+  if (AF_SECS.includes(sec)) { const p = cfAfPages(c, sec); return p.length ? `<div id="cfPvSheets">${p.join('')}</div><div id="cfPvTop"></div>` : (sec === 'labmanual' ? cfEmpty('No lab manual yet', 'For a practical subject: click “Add Lab Manual” and choose the whole lab manual PDF — this subject\'s manual is picked out by the Subject Name and shown here, ready to print.') : sec === 'syllabus' ? cfEmpty('No syllabus yet', 'Click “Add Syllabus” and choose the whole syllabus PDF — this subject\'s pages are picked out by the Subject Name / Code and shown here in the SOP format.') : sec === 'tbook' ? cfEmpty('No text book yet', 'Choose the page range (1–5 by default), then click “Add Text Book” and select the text book PDF — those pages show here in the SOP format.') : sec === 'prevqp' ? cfEmpty('No question paper yet', 'Click “Add Question Paper” and choose the previous year question paper (PDF, image or Word) — it shows here in the SOP format.') : cfEmpty('No file yet', 'Click “Add File” and choose a PDF, image or Word file — it shows here in the SOP format.')); }
   if (sec === 'courseplan' && c.cp && c.cp.path && !cpImgCache[c.cp.path]) {
     if (!cpLoading[c.cp.path]) { cpLoading[c.cp.path] = 'loading'; cfCpEnsure(c).then(() => { delete cpLoading[c.cp.path]; cfPrev(true); }).catch(e => { cpLoading[c.cp.path] = 'Could not load the PDF: ' + e.message; cfPrev(true); }); }
     const msg = cpLoading[c.cp.path]; return cfEmpty(msg === 'loading' ? 'Loading the course plan…' : 'Course plan not available', msg === 'loading' ? 'Fetching the PDF from the cloud and drawing its pages.' : esc(msg));
@@ -1221,7 +1223,7 @@ document.addEventListener('click', ev => {
 });
 /* ---------- Add File: any document (PDF, image, Word, text) placed in the SOP format ----------
    letterhead + course details + the document + signature line — in the preview, in Print and in Word */
-const AF_SECS = ['syllabus', 'tbook', 'addfile', 'prevqp'];
+const AF_SECS = ['syllabus', 'labmanual', 'tbook', 'addfile', 'prevqp'];
 const cfImgDim = src => new Promise(res => { const i = new Image(); i.onload = () => res({ w: i.naturalWidth, h: i.naturalHeight }); i.onerror = () => res({ w: 1, h: 1 }); i.src = src; });
 /* cut the empty white border of a page image (keeps a small margin); a page that is full already is left as it is */
 function cfTrimCanvas(cv) {
@@ -1272,6 +1274,9 @@ function cfAfTableRows(rows) {
 }
 function cfAfPages(c, sec = 'addfile') {
   if (sec === 'syllabus' && c.syl) return cfSylPages(c);
+  if (sec === 'labmanual') {       /* the manual's own pages (they carry the department letterhead already) — nothing is added around them */
+    const out = []; (c.files.labmanual || []).forEach(e => (e.pages || []).forEach(pg => { const k = Math.min(703 / pg.w, 1015 / pg.h), W = Math.round(pg.w * k), H = Math.round(pg.h * k); out.push(cfBox('<div class="afi" style="display:flex;align-items:center;justify-content:center"><img src="' + pg.data + '" width="' + W + '" height="' + H + '" style="width:' + W + 'px;height:' + H + 'px" alt=""></div>')); })); return out;
+  }
   const out = [];
   (c.files[sec] || []).forEach(e => {
     const title = e.title || String(e.name || '').replace(/\.[^.]+$/, '');
@@ -1287,12 +1292,56 @@ function cfAfPages(c, sec = 'addfile') {
 }
 function cfAfHTML(c, sec = 'addfile') {
   if (sec === 'syllabus') return cfSylHTML(c);
+  if (sec === 'labmanual') return cfLmHTML(c);
   const fl = c.files[sec] || [], qp = sec === 'prevqp', tb = sec === 'tbook';
   const up = '<label class="btn sm primary" style="cursor:pointer">' + icon('upload') + (qp ? ' Add Question Paper (PDF / Image / Word) → SOP format' : tb ? ' Add Text Book (PDF) → pages ' + (parseInt(c.tbFrom, 10) || 1) + '–' + (parseInt(c.tbTo, 10) || 5) + ' in SOP format' : ' Add File (PDF / Image / Word) → SOP format') + '<input type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.webp,.docx,.txt,image/*,application/pdf" hidden data-change="cf-afq" data-sec="' + sec + '"></label>';
   return '<div class="cf-books"><div class="muted small">' + (qp ? 'Add the previous year question paper(s).' : tb ? 'Add the text book (a PDF of any size). Only the pages you choose below are taken.' : 'Add any document.') + ' It is placed in the SOP format — letterhead, course details, the document and the signature line — in the preview, in Print and in Word.</div>' + (tb ? '<div class="cf-pgrange"><div class="field"><label>From page</label><input class="mom-input" type="number" min="1" data-cf="tbFrom" value="' + esc(c.tbFrom || '1') + '"></div><div class="field"><label>To page</label><input class="mom-input" type="number" min="1" data-cf="tbTo" value="' + esc(c.tbTo || '5') + '"></div></div>' : '')
     + fl.map((e, i) => '<div class="cf-file">' + icon('file') + '<input class="mom-input" style="flex:1;min-width:0;padding:5px 8px" data-af-title="' + sec + '|' + i + '" value="' + esc(e.title || '') + '" title="Heading shown above the document"><span class="muted small">' + (e.kind === 'docx' ? 'Word / text' : (e.pages || []).length + ' page' + ((e.pages || []).length === 1 ? '' : 's')) + '</span><button class="act del" data-action="cf-af-del" data-sec="' + sec + '" data-i="' + i + '" title="Remove">' + icon('trash') + '</button></div>').join('')
     + '<div class="btn-group">' + up + '<button class="btn sm" data-action="cf-af-word" data-sec="' + sec + '">' + icon('download') + ' Word</button><button class="btn sm" data-action="cf-af-print" data-sec="' + sec + '">' + icon('printer') + ' Print / PDF</button></div></div>';
 }
+/* ---------- Lab Manual: add the whole lab manual book, only this subject's manual is picked out by its name ---------- */
+async function cfLmIndex(file) {
+  const src = await cfSylSource(file), secs = [];
+  src.lines.forEach(l => { const m = l.t.match(/^Lab Manual\s*[–-]\s*(.+?)\s*\|\s*Page\s*\d+/i); if (!m) return; const nm = m[1].trim(), last = secs[secs.length - 1]; if (last && last.name === nm) { if (!last.pages.includes(l.pg)) last.pages.push(l.pg); } else if (!secs.some(x => x.name === nm)) secs.push({ name: nm, pages: [l.pg] }); else { const o = secs.find(x => x.name === nm); if (!o.pages.includes(l.pg)) o.pages.push(l.pg); } });
+  secs.forEach(x => x.pages.sort((a, b) => a - b));
+  return { secs, total: src.total };
+}
+const cfLmScore = (x, c) => cfSylScore({ key: x.name, title: x.name, code: '', prog: '', sem: '' }, c);
+async function cfLmApply(c, i) {
+  const s = state.lm, x = s && s.secs[i]; if (!x) return;
+  const pages = await cfPdfPickImgs(s.file, x.pages);
+  c.files.labmanual = [{ id: Store.uid('f'), name: s.file.name, kind: 'img', size: s.file.size, pages, title: 'Lab Manual – ' + x.name }];
+  s.sel = i; state.cfSel = 'labmanual'; state.cfFile = 0; state.cfPg = 0; cfRefresh(); cfPrev(true);
+  toast('Lab manual “' + x.name + '” added — ' + pages.length + ' page' + (pages.length === 1 ? '' : 's'));
+}
+function cfLmHTML(c) {
+  const s = state.lm, fl = c.files.labmanual || [];
+  const up = '<label class="btn sm primary" style="cursor:pointer">' + icon('upload') + ' ' + (fl.length ? 'Add another lab manual file' : 'Add Lab Manual (PDF — the whole book)') + '<input type="file" accept=".pdf,application/pdf" hidden data-change="cf-lm"></label>';
+  let pick = '';
+  if (s) {
+    const sc = s.secs.map((x, i) => [i, cfLmScore(x, c)]), good = sc.filter(([, v]) => v >= 2).sort((a, b) => b[1] - a[1]).map(([i]) => i), rest = s.secs.map((_, i) => i).filter(i => !good.includes(i));
+    const opt = i => '<option value="' + i + '" ' + (i === s.sel ? 'selected' : '') + '>' + esc(s.secs[i].name) + ' · p.' + s.secs[i].pages[0] + (s.secs[i].pages.length > 1 ? '–' + s.secs[i].pages[s.secs[i].pages.length - 1] : '') + '</option>';
+    pick = '<div class="field"><label>Lab manual in this file (' + s.secs.length + ' subjects in ' + s.total + ' pages)</label><select class="mom-input" data-change="cf-lm-pick"><option value="">— Select —</option>' + (good.length ? '<optgroup label="Matching your subject">' + good.map(opt).join('') + '</optgroup>' : '') + '<optgroup label="All subjects">' + rest.map(opt).join('') + '</optgroup></select></div>';
+  }
+  return '<div class="cf-books"><div class="muted small">For practical subjects. Add the department lab manual (the whole book is fine) — only this subject\'s manual is picked out by the Subject Name and shown here as it is issued, ready to print.</div>' + pick
+    + fl.map((e, i) => '<div class="cf-file">' + icon('file') + '<span class="cf-fn" style="flex:1">' + esc(e.title || e.name) + '</span><span class="muted small">' + (e.pages || []).length + ' pages</span><button class="act del" data-action="cf-af-del" data-sec="labmanual" data-i="' + i + '" title="Remove">' + icon('trash') + '</button></div>').join('')
+    + '<div class="btn-group">' + up + '<button class="btn sm" data-action="cf-af-word" data-sec="labmanual">' + icon('download') + ' Word</button><button class="btn sm" data-action="cf-af-print" data-sec="labmanual">' + icon('printer') + ' Print / PDF</button></div></div>';
+}
+document.addEventListener('change', async ev => {
+  const t = ev.target, c = state.cf; if (!c || !t.dataset) return;
+  if (t.dataset.change === 'cf-lm-pick') { if (t.value !== '') { try { await cfLmApply(c, +t.value); } catch (e) { toast(e.message, 'err'); } } return; }
+  if (t.dataset.change !== 'cf-lm' || !t.files[0]) return;
+  const f = t.files[0]; t.value = '';
+  try {
+    toast('Reading the lab manual “' + f.name + '” (' + fmtSize(f.size) + ')…');
+    const idx = await cfLmIndex(f);
+    if (!idx.secs.length) throw new Error('no “Lab Manual – <subject>” pages found in this file');
+    state.lm = { file: f, secs: idx.secs, total: idx.total, sel: -1 };
+    let k = idx.secs.length === 1 ? 0 : -1, best = 0; if (k < 0) idx.secs.forEach((x, i) => { const v = cfLmScore(x, c); if (v > best) { best = v; k = i; } }); if (best < 5 && idx.secs.length > 1) k = -1;
+    if (k < 0) { state.cfSel = 'labmanual'; cfRefresh(); cfPrev(true); return toast('“' + (c.name || 'This subject') + '” was not found among the ' + idx.secs.length + ' lab manuals — pick it from the list', 'err'); }
+    await cfLmApply(c, k);
+  } catch (err) { toast('Lab manual: ' + (err.message || 'could not read the file'), 'err'); }
+});
 function cfAfCheck(sec = 'addfile') { const c = state.cf; if (!cfNeed(c)) return null; if (!cfAfPages(c, sec).length) { toast('Add a file first', 'err'); return null; } return c; }
 document.addEventListener('change', async ev => {
   const t = ev.target, c = state.cf;
