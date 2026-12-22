@@ -7,6 +7,7 @@
    ========================================================== */
 /* All SOP items. Only CF_SECTIONS are shown for now; the rest are added back one by one (move an entry from CF_LATER into CF_SECTIONS). */
 const CF_ALL = [
+  { id: 'syllabus', name: 'Syllabus', hint: 'This subject\'s syllabus, picked out of the whole syllabus book', icon: 'book' },
   { id: 'tbook', name: 'Text Book', hint: 'Text book — the pages you choose (1–5 by default), in the SOP format', icon: 'file' },
   { id: 'prevqp', name: 'Previous Year Question Paper', hint: 'Previous year question paper(s) — shown, printed and downloaded in the SOP format', icon: 'file' },
   { id: 'addfile', name: 'Add File', hint: 'Any document — shown, printed and downloaded in the SOP format', icon: 'upload' },
@@ -24,7 +25,7 @@ const CF_ALL = [
   { id: 'qpaper', name: 'Question Paper', hint: 'Question papers with the scheme / answer key', icon: 'file' },
   { id: 'cia', name: 'CIA', hint: 'Continuous Internal Assessment — papers, marks and analysis', icon: 'check' },
 ];
-const CF_NOW = ['tbook', 'addfile', 'assignment', 'seminar', 'markdist', 'qppattern', 'prevqp', 'timetable', 'namelist', 'courseplan'];
+const CF_NOW = ['syllabus', 'tbook', 'addfile', 'assignment', 'seminar', 'markdist', 'qppattern', 'prevqp', 'timetable', 'namelist', 'courseplan'];
 /* official documents that are the same for every subject: shown, printed and downloaded exactly as issued */
 const CF_FIXED = { markdist: 'assets/cf/internal-marks.jpg', qppattern: 'assets/cf/ese-pattern.jpg' };
 const CF_SECTIONS = CF_NOW.map(id => CF_ALL.find(x => x.id === id));
@@ -207,6 +208,7 @@ function cfBookHTML(c) {
 /* every page of the course file, in order (flat list of A4 pages) */
 function cfPages(c) {
   const pages = [];
+  cfAfPages(c, 'syllabus').forEach(p => pages.push(p));
   cfAfPages(c, 'tbook').forEach(p => pages.push(p));
   cfAfPages(c, 'addfile').forEach(p => pages.push(p));
   (c.assignments || []).forEach(a => { if (cfQs(a).length) cfAssignPagesArr(c, a).forEach(p => pages.push(p)); });
@@ -239,7 +241,7 @@ function cfSheets(c) {
 }
 function cfPvBody(c) {
   const sec = cfSel(), hasFile = (c.files[sec] || []).length;
-  if (AF_SECS.includes(sec)) { const p = cfAfPages(c, sec); return p.length ? `<div id="cfPvSheets">${p.join('')}</div><div id="cfPvTop"></div>` : (sec === 'tbook' ? cfEmpty('No text book yet', 'Choose the page range (1–5 by default), then click “Add Text Book” and select the text book PDF — those pages show here in the SOP format.') : sec === 'prevqp' ? cfEmpty('No question paper yet', 'Click “Add Question Paper” and choose the previous year question paper (PDF, image or Word) — it shows here in the SOP format.') : cfEmpty('No file yet', 'Click “Add File” and choose a PDF, image or Word file — it shows here in the SOP format.')); }
+  if (AF_SECS.includes(sec)) { const p = cfAfPages(c, sec); return p.length ? `<div id="cfPvSheets">${p.join('')}</div><div id="cfPvTop"></div>` : (sec === 'syllabus' ? cfEmpty('No syllabus yet', 'Click “Add Syllabus” and choose the whole syllabus PDF — this subject\'s pages are picked out by the Subject Name / Code and shown here in the SOP format.') : sec === 'tbook' ? cfEmpty('No text book yet', 'Choose the page range (1–5 by default), then click “Add Text Book” and select the text book PDF — those pages show here in the SOP format.') : sec === 'prevqp' ? cfEmpty('No question paper yet', 'Click “Add Question Paper” and choose the previous year question paper (PDF, image or Word) — it shows here in the SOP format.') : cfEmpty('No file yet', 'Click “Add File” and choose a PDF, image or Word file — it shows here in the SOP format.')); }
   if (sec === 'courseplan' && c.cp && c.cp.path && !cpImgCache[c.cp.path]) {
     if (!cpLoading[c.cp.path]) { cpLoading[c.cp.path] = 'loading'; cfCpEnsure(c).then(() => { delete cpLoading[c.cp.path]; cfPrev(true); }).catch(e => { cpLoading[c.cp.path] = 'Could not load the PDF: ' + e.message; cfPrev(true); }); }
     const msg = cpLoading[c.cp.path]; return cfEmpty(msg === 'loading' ? 'Loading the course plan…' : 'Course plan not available', msg === 'loading' ? 'Fetching the PDF from the cloud and drawing its pages.' : esc(msg));
@@ -1189,7 +1191,7 @@ document.addEventListener('click', ev => {
 });
 /* ---------- Add File: any document (PDF, image, Word, text) placed in the SOP format ----------
    letterhead + course details + the document + signature line — in the preview, in Print and in Word */
-const AF_SECS = ['tbook', 'addfile', 'prevqp'];
+const AF_SECS = ['syllabus', 'tbook', 'addfile', 'prevqp'];
 const cfImgDim = src => new Promise(res => { const i = new Image(); i.onload = () => res({ w: i.naturalWidth, h: i.naturalHeight }); i.onerror = () => res({ w: 1, h: 1 }); i.src = src; });
 /* cut the empty white border of a page image (keeps a small margin); a page that is full already is left as it is */
 function cfTrimCanvas(cv) {
@@ -1247,12 +1249,13 @@ function cfAfPages(c, sec = 'addfile') {
       if (rows.length) cfPaged({ land: false, lhEvery: false, tcls: 'afdoc', cols: ['100%'], top: cfDetails(c), title: '<h4>' + esc(title) + '</h4>', head: '<thead></thead>', rows, sig: cfSig('Staff In charge', 'HoD') }).forEach(p => out.push(p));
     } else (e.pages || []).forEach((pg, i, a) => {
       const k = Math.min(703 / pg.w, 850 / pg.h), W = Math.round(pg.w * k), H = Math.round(pg.h * k);
-      out.push(cfBox(cfLH(true) + cfDetails1(c) + '<h4 class="afh4">' + esc(title) + (a.length > 1 || sec === 'tbook' ? (pg.n && sec === 'tbook' ? ' (Page ' + pg.n + ')' : ' (Page ' + (i + 1) + ' of ' + a.length + ')') : '') + '</h4><div class="afi"><img src="' + pg.data + '" width="' + W + '" height="' + H + '" style="width:' + W + 'px;height:' + H + 'px" alt=""></div>' + cfSig('Staff In charge', 'HoD'), false, 'afp'));
+      out.push(cfBox(cfLH(true) + cfDetails1(c) + '<h4 class="afh4">' + esc(title) + (a.length > 1 || sec === 'tbook' || sec === 'syllabus' ? (pg.n && (sec === 'tbook' || sec === 'syllabus') ? ' (Page ' + pg.n + ')' : ' (Page ' + (i + 1) + ' of ' + a.length + ')') : '') + '</h4><div class="afi"><img src="' + pg.data + '" width="' + W + '" height="' + H + '" style="width:' + W + 'px;height:' + H + 'px" alt=""></div>' + cfSig('Staff In charge', 'HoD'), false, 'afp'));
     });
   });
   return out;
 }
 function cfAfHTML(c, sec = 'addfile') {
+  if (sec === 'syllabus') return cfSylHTML(c);
   const fl = c.files[sec] || [], qp = sec === 'prevqp', tb = sec === 'tbook';
   const up = '<label class="btn sm primary" style="cursor:pointer">' + icon('upload') + (qp ? ' Add Question Paper (PDF / Image / Word) → SOP format' : tb ? ' Add Text Book (PDF) → pages ' + (parseInt(c.tbFrom, 10) || 1) + '–' + (parseInt(c.tbTo, 10) || 5) + ' in SOP format' : ' Add File (PDF / Image / Word) → SOP format') + '<input type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.webp,.docx,.txt,image/*,application/pdf" hidden data-change="cf-afq" data-sec="' + sec + '"></label>';
   return '<div class="cf-books"><div class="muted small">' + (qp ? 'Add the previous year question paper(s).' : tb ? 'Add the text book (a PDF of any size). Only the pages you choose below are taken.' : 'Add any document.') + ' It is placed in the SOP format — letterhead, course details, the document and the signature line — in the preview, in Print and in Word.</div>' + (tb ? '<div class="cf-pgrange"><div class="field"><label>From page</label><input class="mom-input" type="number" min="1" data-cf="tbFrom" value="' + esc(c.tbFrom || '1') + '"></div><div class="field"><label>To page</label><input class="mom-input" type="number" min="1" data-cf="tbTo" value="' + esc(c.tbTo || '5') + '"></div></div>' : '')
@@ -1343,6 +1346,84 @@ document.addEventListener('keydown', ev => {
   else if (ev.key === '-') { state.cfZoom = Math.max(0.4, (state.cfZoom || 1) / 1.2); cfFitPages(); cfPvMark(); }
 });
 
+/* ---------- Syllabus: add the whole syllabus book; only this subject's pages are picked out (by subject name / code) ---------- */
+/* the pages of a syllabus PDF, grouped by course: a course starts on the page that has the course heading table and "COURSE OUTCOMES";
+   the pages after it (the CO–PO mapping …) belong to it until the next course starts */
+async function cfSyllabusIndex(file) {
+  const pages = await cfPdfPages(file), lines = pages.map(items => cfTtLines(items).map(l => l.text)), courses = [];
+  lines.forEach((ln, i) => {
+    const joined = ln.join('\n'); if (!/COURSE OUTCOMES/i.test(joined)) return;
+    const h = ln.findIndex(l => /Course\s*Code\s+Course\s*Title/i.test(l)); if (h < 0) return;
+    const row = ln[h + 1] || '', m = row.match(/^(?:([A-Z0-9][A-Z0-9-]{4,})\s+)?(.+?)\s+(\d+)\s+(\d+|–|-)\s+(\d+|–|-)\s+(\d+|–|-)\s+(.+)$/);
+    let code = m && m[1] && /\d/.test(m[1]) ? m[1] : '', title = (m ? (m[1] && !code ? m[1] + ' ' + m[2] : m[2]) : row.replace(/\s+\d+.*$/, '')).trim();
+    if (!title) return;
+    const sem = (ln.find(l => /^SEMESTER\s*[–-]/i.test(l)) || '').trim(), prog = ((ln.find(l => /\bPage\s*\|/.test(l)) || '').replace(/^.*Page\s*\|\s*/, '')).trim();
+    courses.push({ title, code, sem, prog, start: i + 1, end: i + 1 });
+  });
+  courses.forEach((x, k) => { const nxt = k + 1 < courses.length ? courses[k + 1].start - 1 : pages.length; x.end = Math.max(x.start, Math.min(nxt, x.start + 3)); });
+  return { courses, total: pages.length };
+}
+function cfSylScore(x, c) {
+  const nm = cfNorm(c.name), cd = String(c.code || '').toUpperCase(), cw = cfWordsOf(c.name), xt = cfNorm(x.title); let s = 0;
+  if (cd && x.code && x.code.toUpperCase() === cd) s = 10;
+  else if (nm && xt === nm) s = 9;
+  else if (nm && xt && (xt.includes(nm) || nm.includes(xt))) s = 7;
+  else { const tw = cfWordsOf(x.title), common = cw.filter(w => tw.includes(w)).length; if (cw.length && common) s = 6 * common / Math.max(cw.length, tw.length); }
+  if (s >= 2) { const hint = cfClassWords((c.tt ? c.tt.classLine : '') + ' ' + (c.className || '')), pw = cfClassWords(x.prog + ' ' + x.sem); s += 0.1 * hint.filter(w => pw.includes(w)).length; }
+  return s;
+}
+function cfSylMatch(list, c) { let best = -1, score = 0; list.forEach((x, i) => { const s = cfSylScore(x, c); if (s > score) { score = s; best = i; } }); return score >= 5 ? best : -1; }
+async function cfPdfPickImgs(file, nums) {
+  const lib = await cfLoadPdfJs(), pdf = await lib.getDocument({ data: await file.arrayBuffer() }).promise, out = [];
+  for (const n of nums) {
+    if (n < 1 || n > pdf.numPages) continue;
+    const pg = await pdf.getPage(n), vp = pg.getViewport({ scale: 1.7 }), cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height;
+    const x = cv.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, cv.width, cv.height); await pg.render({ canvasContext: x, viewport: vp }).promise;
+    const t = cfTrimCanvas(cv); out.push({ data: t.toDataURL('image/jpeg', 0.72), w: t.width, h: t.height, n });
+  }
+  return out;
+}
+async function cfSylApply(c, k) {
+  const s = state.syl; if (!s || !s.courses[k]) return false;
+  const x = s.courses[k], nums = []; for (let n = x.start; n <= x.end; n++) nums.push(n);
+  toast('Adding “' + x.title + '” (pages ' + x.start + (x.end > x.start ? '–' + x.end : '') + ') in the SOP format…');
+  const pages = await cfPdfPickImgs(s.file, nums);
+  const e = { id: Store.uid('f'), name: s.file.name, kind: 'img', size: s.file.size, pages, title: 'Syllabus – ' + x.title + (x.prog || x.sem ? ' (' + [x.prog, x.sem.replace(/\s*\|.*$/, '')].filter(Boolean).join(', ') + ')' : '') };
+  const others = (c.files.syllabus || []).filter(() => false);
+  if (cfTotalSize(c) - (c.files.syllabus || []).reduce((a, f) => a + cfAfSize(f), 0) + cfAfSize(e) > CF_MAX_TOTAL) { toast('The course file is full — remove a file first', 'err'); return false; }
+  c.files.syllabus = [e, ...others]; s.sel = k; state.cfSel = 'syllabus'; state.cfFile = 0; state.cfPg = 0; cfRefresh(); cfPrev(true);
+  toast('Syllabus of “' + x.title + '” added: pages ' + x.start + (x.end > x.start ? '–' + x.end : '') + ' of ' + s.total); return true;
+}
+function cfSylHTML(c) {
+  const s = state.syl, e = (c.files.syllabus || [])[0];
+  const up = '<label class="btn sm primary" style="cursor:pointer">' + icon('upload') + ' ' + (e ? 'Add another syllabus file' : 'Add Syllabus (PDF — the whole book) → my subject') + '<input type="file" accept=".pdf,application/pdf" hidden data-change="cf-syl"></label>';
+  let pick = '';
+  if (s) {
+    const sc = s.courses.map((x, i) => [i, cfSylScore(x, c)]), good = sc.filter(([, v]) => v >= 2).sort((a, b) => b[1] - a[1]).map(([i]) => i), rest = s.courses.map((_, i) => i).filter(i => !good.includes(i));
+    const opt = i => { const x = s.courses[i]; return '<option value="' + i + '" ' + (i === s.sel ? 'selected' : '') + '>' + esc(x.title) + ' · ' + esc((x.prog || '').slice(0, 40)) + (x.sem ? ' · ' + esc(x.sem.replace(/\s*\|.*$/, '')) : '') + ' · p.' + x.start + (x.end > x.start ? '–' + x.end : '') + '</option>'; };
+    pick = '<div class="field"><label>Course in this syllabus (' + s.courses.length + ' courses in ' + s.total + ' pages)</label><select class="mom-input" data-change="cf-syl-pick"><option value="">— Select —</option>' + (good.length ? '<optgroup label="Matching your subject">' + good.map(opt).join('') + '</optgroup>' : '') + '<optgroup label="All courses">' + rest.map(opt).join('') + '</optgroup></select></div>';
+  }
+  return '<div class="cf-books"><div class="muted small">Add the whole syllabus file (any size). Only this subject\'s pages are picked out by the Subject Name / Code above, and placed in the SOP format.</div>'
+    + (e ? '<div class="cf-file">' + icon('file') + '<input class="mom-input" style="flex:1;min-width:0;padding:5px 8px" data-af-title="syllabus|0" value="' + esc(e.title || '') + '"><span class="muted small">' + (e.pages || []).length + ' page' + ((e.pages || []).length === 1 ? '' : 's') + '</span><button class="act del" data-action="cf-af-del" data-sec="syllabus" data-i="0" title="Remove">' + icon('trash') + '</button></div>' : '')
+    + pick + '<div class="btn-group">' + up + '<button class="btn sm" data-action="cf-af-word" data-sec="syllabus">' + icon('download') + ' Word</button><button class="btn sm" data-action="cf-af-print" data-sec="syllabus">' + icon('printer') + ' Print / PDF</button></div></div>';
+}
+document.addEventListener('change', async ev => {
+  const t = ev.target, c = state.cf;
+  if (!c || !t.dataset) return;
+  if (t.dataset.change === 'cf-syl-pick') { if (t.value !== '') { try { await cfSylApply(c, +t.value); } catch (e) { toast(e.message, 'err'); } } return; }
+  if (t.dataset.change !== 'cf-syl' || !t.files[0]) return;
+  const f = t.files[0]; t.value = '';
+  try {
+    toast('Reading the syllabus “' + f.name + '” (' + fmtSize(f.size) + ')…');
+    const idx = await cfSyllabusIndex(f);
+    if (!idx.courses.length) throw new Error('no course pages found — a syllabus page needs the course table and “COURSE OUTCOMES”');
+    state.syl = { file: f, courses: idx.courses, total: idx.total, sel: -1 };
+    const k = cfSylMatch(idx.courses, c);
+    if (k < 0) { state.cfSel = 'syllabus'; cfRefresh(); cfPrev(true); return toast('“' + (c.name || c.code || 'This subject') + '” was not found among the ' + idx.courses.length + ' courses — pick it from the list', 'err'); }
+    await cfSylApply(c, k);
+  } catch (err) { toast('Syllabus: ' + (err.message || 'could not read the file'), 'err'); }
+});
+
 /* ---------- save / open / list ---------- */
 function cfSave() {
   const c = state.cf;
@@ -1410,8 +1491,8 @@ const CourseFileActions = {
   'cf-cp-word': async () => { const c = await cfCpCheckUi(); if (c) { downloadBlob(cfMhtml(cfCpPages(c).join(''), 'Course Plan'), cfFileName(c) + '_CoursePlan.doc'); toast('Word document downloaded'); } },
   'cf-cp-del': () => { const c = state.cf; c.cp = null; /* the stored PDF is removed when the course file is saved */ c.files.courseplan = []; state.cpPlans = null; cfRefresh(); cfPrev(true); },
   'cf-af-del': el => { state.cf.files[el.dataset.sec || 'addfile'].splice(+el.dataset.i, 1); cfRefresh(); cfPrev(true); },
-  'cf-af-print': el => { const s = el.dataset.sec || 'addfile', c = cfAfCheck(s); if (c) cfPrintHTML(cfAfPages(c, s).join(''), cfFileName(c) + (s === 'prevqp' ? '_PreviousYearQP' : s === 'tbook' ? '_TextBook' : '_Files')); },
-  'cf-af-word': el => { const s = el.dataset.sec || 'addfile', c = cfAfCheck(s); if (c) { downloadBlob(cfMhtml(cfAfPages(c, s).join(''), 'Files'), cfFileName(c) + (s === 'prevqp' ? '_PreviousYearQP' : s === 'tbook' ? '_TextBook' : '_Files') + '.doc'); toast('Word document downloaded'); } },
+  'cf-af-print': el => { const s = el.dataset.sec || 'addfile', c = cfAfCheck(s); if (c) cfPrintHTML(cfAfPages(c, s).join(''), cfFileName(c) + (s === 'prevqp' ? '_PreviousYearQP' : s === 'tbook' ? '_TextBook' : s === 'syllabus' ? '_Syllabus' : '_Files')); },
+  'cf-af-word': el => { const s = el.dataset.sec || 'addfile', c = cfAfCheck(s); if (c) { downloadBlob(cfMhtml(cfAfPages(c, s).join(''), 'Files'), cfFileName(c) + (s === 'prevqp' ? '_PreviousYearQP' : s === 'tbook' ? '_TextBook' : s === 'syllabus' ? '_Syllabus' : '_Files') + '.doc'); toast('Word document downloaded'); } },
   'cf-sem-print': () => cfSemPrint(),
   'cf-sem-word': () => cfSemWord(),
   'cf-as-add': () => { const a = state.cf.assignments; a.push({ id: Store.uid('as'), no: String(a.length + 1), topics: '' }); cfRefresh(); },
