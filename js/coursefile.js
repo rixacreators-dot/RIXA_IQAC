@@ -798,15 +798,19 @@ function cfTtPage(c) {
 /* ---------- the department's MASTER time table: uploaded once by the master account, everybody else selects from it ---------- */
 const CF_MASTER_EMAIL = 'rixa@rathinam.in';
 const cfIsMaster = () => { const s = typeof Session !== 'undefined' && Session.get(); return !!s && String(s.email || '').trim().toLowerCase() === CF_MASTER_EMAIL; };
-const cfMaster = () => (D().masterTT && D().masterTT.courses) ? D().masterTT : null;
+/* the department time tables that ship with the app (1 UG, 1 PG) are used until the master time table is uploaded */
+let CF_DEF_MASTER = null;
+fetch(new URL('assets/cf/master-tt.json', location.href).href).then(r => r.ok ? r.json() : null).then(j => { if (j && j.courses) { CF_DEF_MASTER = j; if (typeof state !== 'undefined' && state.cf && typeof cfRefresh === 'function') try { cfRefresh(); } catch (e) { /* page not open */ } } }).catch(() => {});
+const cfMaster = () => (D().masterTT && D().masterTT.courses && D().masterTT.courses.length) ? D().masterTT : CF_DEF_MASTER;
+const cfMKey = x => x.pg + '|' + x.code + '|' + x.abbr;
 function cfTtUseMaster(c, idx) {
   const m = cfMaster(); if (!m || !m.courses[idx]) return false;
   const tt = { pages: m.pages, courses: m.courses }; cfTtApply(tt, c, idx);
   const { pages, courses, ...rest } = tt, x = m.courses[idx];
-  c.tt = { ...rest, courses: [], master: true, mkey: x.code + '|' + x.abbr };     /* only this subject's hours are kept with the course file */
+  c.tt = { ...rest, courses: [], master: true, mkey: cfMKey(x) };     /* only this subject's hours are kept with the course file */
   cfApplyAutoClass(c); return true;
 }
-const cfMasterOptions = (m, key) => m.courses.map((x, i) => { const cls = String((m.pages[x.pg] || {}).classLine || '').replace(/^Class\s*:\s*/i, '').split('/')[0].trim(); return '<option value="' + i + '" ' + (key === x.code + '|' + x.abbr ? 'selected' : '') + '>' + esc(x.abbr) + ' — ' + esc(x.title) + (cls ? ' · ' + esc(cls) : '') + (x.faculty ? ' · ' + esc(x.faculty) : '') + '</option>'; }).join('');
+const cfMasterOptions = (m, key) => m.courses.map((x, i) => { const cls = String((m.pages[x.pg] || {}).classLine || '').replace(/^Class\s*:\s*/i, '').split('/')[0].trim(); return '<option value="' + i + '" ' + (key === cfMKey(x) ? 'selected' : '') + '>' + esc(x.abbr) + ' — ' + esc(x.title) + (cls ? ' · ' + esc(cls) : '') + (x.faculty ? ' · ' + esc(x.faculty) : '') + '</option>'; }).join('');
 function cfMasterOwnerHTML() {
   const m = cfMaster(), upl = (mode, label, pri) => '<label class="btn sm ' + (pri ? 'primary' : '') + '" style="cursor:pointer">' + icon('upload') + ' ' + label + '<input type="file" accept=".pdf,application/pdf" hidden data-change="cf-mtt" data-mode="' + mode + '"></label>';
   return '<div class="cf-mst"><div><b>Master Time Table</b> <span class="badge b-blue">only ' + CF_MASTER_EMAIL + '</span></div><div class="muted small">' + (m ? m.courses.length + ' courses on ' + m.pages.length + ' page' + (m.pages.length === 1 ? '' : 's') + ' · ' + esc((m.files || []).join(', ')) + ' · updated ' + esc(String(m.updated || '').slice(0, 10)) + '. Everyone selects their class and subject from it.' : 'Upload the whole department time table (PDF) once. Everyone else then only selects their class and subject.') + '</div>'
@@ -828,7 +832,9 @@ function cfTtHTML(c) {
   const cr = t.course || {}, hours = t.cols.map((x, i) => [x, i]).filter(([x]) => x.t === 'h');
   const tag = x => (t.pages && t.pages.length > 1 && t.pages[x.pg]) ? ' · ' + String(t.pages[x.pg].classLine || '').replace(/^Class\s*:\s*/i, '').split('/')[0].trim() : '';
   const selMaster = t.master && m ? `<div class="field"><label>Class / subject (${m.courses.length} courses in the master time table)</label><select class="mom-input" data-change="cf-tt-master">${cfMasterOptions(m, t.mkey)}</select></div>` : '';
-  const sel = selMaster || ((t.courses || []).length > 1 ? `<div class="field"><label>Subject in this time table (${t.courses.length} courses read)</label><select class="mom-input" data-change="cf-tt-course">${t.courses.map((x, i) => `<option value="${i}" ${i === t.sel ? 'selected' : ''}>${esc(x.abbr)} — ${esc(x.title)}${esc(tag(x))}</option>`).join('')}</select></div>` : '');
+  const emptyTT = m && !t.master && !Object.keys(t.cells || {}).length && !(t.courses || []).length, sug2 = emptyTT ? cfTtMatch({ courses: m.courses }, c) : -1;
+  const pickMaster = emptyTT ? `<div class="field"><label>Pick your class / subject from the department time table (${m.courses.length} courses)</label>${sug2 >= 0 ? `<button class="btn sm primary" data-action="cf-tt-use" data-i="${sug2}">${icon('check')} Use: ${esc(m.courses[sug2].abbr)} — ${esc(m.courses[sug2].title)}</button>` : ''}<select class="mom-input" data-change="cf-tt-master"><option value="">— Select —</option>${cfMasterOptions(m, '')}</select></div>` : '';
+  const sel = pickMaster || selMaster || ((t.courses || []).length > 1 ? `<div class="field"><label>Subject in this time table (${t.courses.length} courses read)</label><select class="mom-input" data-change="cf-tt-course">${t.courses.map((x, i) => `<option value="${i}" ${i === t.sel ? 'selected' : ''}>${esc(x.abbr)} — ${esc(x.title)}${esc(tag(x))}</option>`).join('')}</select></div>` : '');
   const f = (k, l) => `<div class="field"><label>${l}</label><input class="mom-input" data-tt="${k}" value="${esc(t[k] || '')}"></div>`;
   const g = (k, l) => `<div class="field"><label>${l}</label><input class="mom-input" data-tt-c="${k}" value="${esc(cr[k] || '')}"></div>`;
   const grid = `<div class="cf-ttg"><table><thead><tr><th></th>${hours.map(([x]) => `<th>${esc(x.label.match(/^\S+/)[0])}</th>`).join('')}</tr></thead><tbody>${t.days.map(d => `<tr><th>${esc(d.slice(0, 3))}</th>${hours.map(([x, i]) => `<td><input data-tt-cell="${esc(d)}|${i}" value="${esc((t.cells || {})[d + '|' + i] || '')}"></td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
@@ -1396,7 +1402,7 @@ async function cfSylSource(file) {
 /* a course starts at its table heading ("Course Code | Course Title …" / "Subject | Subject Title | Credit …") that is followed by COURSE OUTCOMES */
 function cfSyllabusIndex(src) {
   const L = src.lines, N = L.length, starts = [];
-  const hasCO = j => { for (let k = j; k < Math.min(N, j + 90); k++) if (/Course Outcome/i.test(L[k].t)) return true; return false; };
+  const hasCO = j => { for (let k = j; k < Math.min(N, j + 90); k++) if (/Course Outcomes?|Learning Outcomes?|\bCOs?\s?1\b/i.test(L[k].t)) return true; return false; };
   for (let j = 0; j < N; j++) {
     if (!SY_HDR.test(L[j].t) || !hasCO(j)) continue;
     const last = starts[starts.length - 1]; if (last && j - last.hl < 8) continue;
@@ -1409,8 +1415,32 @@ function cfSyllabusIndex(src) {
     const key = title.replace(/\s*[–-]\s*(CORE|ELECTIVE|ALLIED|SKILL ENHANCEMENT|VALUE ADDED)(\s+(PRACTICAL|THEORY))?\s*$/i, '').replace(/\s+CORE\s+PRACTICAL\s*$/i, ' PRACTICAL').replace(/\s*\(THEORY\)\s*/i, ' ').trim();
     starts.push({ title, key, code, sem, prog, s0, hl: j, isHead, start: L[s0].pg, end: L[s0].pg, e0: N - 1 });
   }
-  starts.forEach((x, k) => { const nx = starts[k + 1]; x.e0 = Math.min(nx ? nx.s0 - 1 : N - 1, x.s0 + 500); x.end = L[x.e0].pg || x.start; });
-  return { courses: starts, total: src.total };
+  /* Every "Course Outcome(s)" block (followed by CO 1) is one course — catches the layouts whose table heading is not the usual one */
+  const anchors = []; for (let j = 0; j < N; j++) { if (/^Course Outcomes?\b/i.test(L[j].t) && !/mapping/i.test(L[j].t) && (L.slice(j, j + 5).some(x => /^CO\s?(1\b|:)/i.test(x.t)) || L.slice(Math.max(0, j - 8), j).some(x => /^CO\s?[1-5]\b/i.test(x.t))) && (!anchors.length || j - anchors[anchors.length - 1] > 8)) anchors.push(j); }
+  let list = starts;
+  if (anchors.length > starts.length) {
+    const HDR2 = /^(Subject|Course)\b.*\b(Title|Credit|Code)\b|^Subject\s+Code/i, STOP = /^(Goal|Objectives?|Course Outcomes?|Prerequisites?|Unit\s+I\b|Course Introduction|Mapping|BATCH)\b|^CO\s?\d/i;
+    list = anchors.map((aj, k) => {
+      const prevA = k ? anchors[k - 1] : -1, old = starts.filter(o => o.hl < aj && aj - o.hl < 90 && o.hl > prevA).pop();
+      if (old && (old.code || old.sem)) return { ...old };
+      let h = -1; for (let q = aj - 1; q >= Math.max(prevA + 1, aj - 32); q--) if (HDR2.test(L[q].t)) { h = q; break; }
+      let title = '', tag = '', s0 = h >= 0 ? h : Math.max(prevA + 1, aj - 3);
+      if (h >= 0) {
+        const parts = []; for (let q = h + 1; q < aj && parts.length < 5; q++) { const t = L[q].t.trim(); if (!t || /^Code$/i.test(t)) continue; if (STOP.test(t)) break; parts.push(t); }
+        let t = parts.join(' '); if (/\bPractical\b/i.test(t)) tag = 'Practical';
+        t = /[-–]\s*(Theory|Practical)\b/i.test(t) ? t.replace(/[-–]\s*(Theory|Practical)\b/i, ' ') : t.replace(/\b(Theory|Practical)\b/i, ' ');
+        title = t.replace(/\b(Subject|Code|Credit|Lecture|Tutorial|Type|Title|Core|Elective|Allied)\b/gi, ' ').replace(/(^|\s)[-–]+(?=\s|$)/g, ' ').replace(/\b\d+\b/g, ' ').replace(/^(\s*[a-z]{1,2}\b)+/, ' ').replace(/\s+/g, ' ').trim();
+      }
+      if (!title) { for (let q = aj - 1; q >= Math.max(prevA + 1, aj - 12); q--) { const t = L[q].t.trim(); if (SY_HEAD.test(t) && t === t.toUpperCase() && !SY_BAD.test(t) && !STOP.test(t)) { title = t; s0 = q; break; } } }
+      if (!title) { if (prevA >= 0 && aj - prevA < 150) return null; title = 'Course on page ' + (L[aj].pg || Math.round(aj / 40) + 1); }
+      if (tag && !/practical/i.test(title)) title += ' (Practical)';
+      for (let q = Math.max(0, s0 - 3); q < s0; q++) if (/^BATCH\s*:/i.test(L[q].t)) { s0 = q; break; }
+      const bt = L.slice(Math.max(0, s0 - 1), aj).find(x => /^BATCH\s*:/i.test(x.t));
+      return { title, key: title.replace(/\s*\(Practical\)$/i, ' PRACTICAL').trim(), code: '', sem: '', prog: bt ? bt.t.replace(/^BATCH\s*:\s*/i, '').trim() : '', s0, hl: aj, isHead: true, start: L[s0].pg, end: L[s0].pg, e0: N - 1 };
+    }).filter(Boolean);
+  }
+  list.forEach((x, k) => { const nx = list[k + 1]; x.e0 = Math.min(nx ? nx.s0 - 1 : N - 1, x.s0 + 500); x.end = L[x.e0].pg || x.start; });
+  return { courses: list, total: src.total };
 }
 function cfSylScore(x, c) {
   const nm = cfNorm(c.name), cd = String(c.code || '').toUpperCase(), cw = cfWordsOf(c.name), xt = cfNorm(x.key || x.title); let s = 0;
@@ -1592,7 +1622,11 @@ document.addEventListener('change', async ev => {
   try {
     toast('Reading the syllabus “' + f.name + '” (' + fmtSize(f.size) + ')…');
     const src = await cfSylSource(f), idx = cfSyllabusIndex(src);
-    if (!idx.courses.length) throw new Error('no course found — each course needs its table heading (Course Code / Course Title or Subject / Subject Title / Credit) and “Course Outcome”');
+    if (!idx.courses.length) {
+      if (!src.lines.length) throw new Error('this file has no readable text (a scanned copy?) — add it with “Add File” instead, or upload the Word / text-based PDF');
+      const nm = c.name || f.name.replace(/\.[^.]+$/, '');                    /* no course table found: read the whole file as this one subject's syllabus */
+      idx.courses.push({ title: nm, key: nm, code: '', sem: '', prog: '', s0: 0, hl: 0, isHead: false, start: 1, end: src.total || 1, e0: src.lines.length - 1 });
+    }
     state.syl = { src, file: f, courses: idx.courses, total: idx.total, sel: -1 };
     const k = cfSylMatch(idx.courses, c);
     if (k < 0) { state.cfSel = 'syllabus'; cfRefresh(); cfPrev(true); return toast('“' + (c.name || c.code || 'This subject') + '” was not found among the ' + idx.courses.length + ' courses — pick it from the list', 'err'); }
