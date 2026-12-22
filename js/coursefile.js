@@ -121,9 +121,9 @@ div.WordSection2{page:WordSection2}
 .as-page th.diag{background:linear-gradient(to top right,transparent calc(50% - 1px),#000 50%,transparent calc(50% + 1px));position:relative;height:9mm}
 .as-page th.diag .dpo{position:absolute;right:4px;top:1px}.as-page th.diag .dco{position:absolute;left:4px;bottom:1px}
 .as-page .nlh{text-align:center;font-weight:bold;font-size:11pt;margin:2mm 0 3mm}
-.as-page .syf{flex:1;min-height:0;display:flex;flex-direction:column;border:1px solid #1b2a5e;padding:3mm 5mm 0;font-family:Cambria,"Times New Roman",serif;position:relative}
+.as-page .syf{flex:1;min-height:0;display:flex;flex-direction:column;border:1px solid #1b2a5e;margin:0 4mm;padding:3mm 9mm 0;font-size:8.5pt;font-family:Cambria,"Times New Roman",serif;position:relative}
 .as-page .syh{display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:3mm}
-.as-page .syh img{height:12mm;width:auto}
+.as-page .syh img{height:12mm;width:auto}.as-page .sylg{width:15.7mm;height:13mm;overflow:hidden}.as-page .sylg img{height:20.5mm;width:auto;max-width:none;margin-left:-5.15mm;margin-top:-4.6mm;display:block}
 .as-page .syt{color:#c00000;font-weight:bold;font-size:9pt;text-align:right}
 .as-page .syb{flex:1;min-height:0;overflow:hidden}
 .as-page .syfoot{padding:3mm 0;font-size:9pt;color:#555}.as-page .syfoot b{color:#c00000}
@@ -132,7 +132,7 @@ div.WordSection2{page:WordSection2}
 .as-page table.cpt.sy th{background:#fde3d3}.as-page table.cpt.sy th.bar{background:#0b2a6b;color:#fff;padding:2px 6px}
 .as-page table.cpt.sy td.lb{background:#e1ebf7;font-weight:bold;text-align:center;vertical-align:middle}
 .as-page table.cpt.sy td.syto{text-align:right;font-weight:bold}
-.as-page table.cpt.sy.sm{font-size:9pt}
+.as-page table.cpt.sy.sm{font-size:7.5pt}.as-page table.cpt.sy{font-size:8.5pt}.as-page table.cpt.sy td,.as-page table.cpt.sy th{padding:1px 5px;line-height:1.25}.as-page .sybar{font-size:8.5pt}.as-page .syt{font-size:8.5pt}
 .as-page .syuh{display:flex;justify-content:space-between}
 .as-page .syit{display:flex;gap:6px}.as-page .syit span:first-child{flex:0 0 16px}
 .as-page .syi{font-size:9pt;font-style:italic;margin-top:2mm}
@@ -1432,8 +1432,13 @@ function cfSylParse(seg, ctx) {
   const tg = head.match(/[–-]\s*(CORE|ELECTIVE|ALLIED)\b|\b(CORE|ELECTIVE|ALLIED)\s+PRACTICAL\s*$/i); if (tg) m.tag = (tg[1] || tg[2]).toUpperCase();
   /* introduction */
   const take = (re, stop) => { const i = L.findIndex(l => re.test(l)); if (i < 0) return ''; const out = [L[i].replace(re, '').trim()]; for (let k = i + 1; k < L.length && !stop.test(L[k]); k++) out.push(L[k]); return out.join(' ').replace(/\s+/g, ' ').trim(); };
-  m.prereq = take(/^Prerequisites?\s*[:\-–]?\s*/i, /^(Course Introduction|Course Focus|COURSE OUTCOMES|Goal)/i);
+  const pre = take(/^Prerequisites?\s*[:\-–]?\s*/i, /^(Course Introduction|Course Focus|COURSE OUTCOMES|Goal)/i);
+  const pi = L.findIndex(l => /^Prerequisites?\b/i.test(l)), pOwn = pi >= 0 ? L[pi].replace(/^Prerequisites?\s*:?\s*/i, '').trim() : '';
+  let introPre = '';
+  if (pOwn) { m.prereq = pOwn; introPre = (pre.startsWith(pOwn) ? pre.slice(pOwn.length) : pre).trim(); } else m.prereq = pre;
   m.intro = take(/^Course Introduction\s*/i, /^(Course Focus|COURSE OUTCOMES|Prerequisites)/i) || take(/^Goal\s*:\s*/i, /^(Objectives?|Course Outcome)/i);
+  if (introPre && /^Course Introduction/i.test(L[L.findIndex(l => /^Course Introduction/i.test(l))] || '')) m.intro = (introPre + ' ' + m.intro).trim();
+  else if (introPre) m.prereq = pre;
   m.focus = take(/^Course Focus on\s*/i, /^(COURSE OUTCOMES|On completion)/i);
   const oj = L.findIndex(l => /^Objectives?\s*:?/i.test(l));
   if (oj >= 0) { const ob = []; const first = L[oj].replace(/^Objectives?\s*:?\s*/i, ''); if (first) ob.push(first); for (let k = oj + 1; k < L.length && !/^Course Outcome/i.test(L[k]); k++) ob.push(L[k]); const it = items(ob).filter(Boolean); if (it.length) m.intro = (m.intro ? m.intro + '\n' : '') + 'Objectives:\n' + it.map((x, i) => (i + 1) + '. ' + x).join('\n'); }
@@ -1493,7 +1498,7 @@ function cfSylParse(seg, ctx) {
 function cfSylPages(c) {
   const m = c.syl; if (!m) return [];
   const prog = m.prog || c.className || (c.tt && String(c.tt.classLine || '').replace(/^Class\s*:\s*/i, '').split('/')[0].trim()) || c.department;
-  const frame = (inner, i) => { const src = letterheadSrc(); return cfBox('<div class="syf"><div class="syh">' + (src ? '<img src="' + src + '" height="46" alt="">' : '<span></span>') + '<div class="syt">Rathinam College of Arts and Science (Autonomous) | Regulation ' + esc(m.reg || '2024') + '</div></div><div class="syb">' + inner + '</div><div class="syfoot"><b>' + ((+m.pg0 || 1) + i) + '</b> Page | <b>' + esc(prog) + '</b></div></div>'); };
+  const frame = (inner, i) => { const src = letterheadSrc(); return cfBox('<div class="syf"><div class="syh">' + (src ? (typeof DEFAULT_LETTERHEAD !== 'undefined' && src === DEFAULT_LETTERHEAD ? '<div class="sylg"><img src="' + src + '" alt=""></div>' : '<img src="' + src + '" height="46" alt="">') : '<span></span>') + '<div class="syt">Rathinam College of Arts and Science (Autonomous) | Regulation ' + esc(m.reg || '2024') + '</div></div><div class="syb">' + inner + '</div><div class="syfoot"><b>' + ((+m.pg0 || 1) + i) + '</b> Page | <b>' + esc(prog) + '</b></div></div>'); };
   const semLine = m.sem || ('SEMESTER – ' + (c.semester || '') + (m.tag ? ' | ' + m.tag : '')), segs = [];
   const td = (v, cls = 'ctr') => '<td class="' + cls + '">' + cpBr(v || '') + '</td>';
   segs.push({ h: '<div style="margin-bottom:5mm"><div class="sybar">' + esc(semLine) + '</div><table class="cpt sy"><colgroup><col style="width:17%"><col style="width:36%"><col style="width:9%"><col style="width:6%"><col style="width:6%"><col style="width:6%"><col style="width:20%"></colgroup><thead><tr><th>Course Code</th><th>Course Title</th><th>Credit</th><th>L</th><th>T</th><th>P</th><th>Type</th></tr></thead><tbody><tr>' + td(m.code) + td(m.title, 'ctr b') + td(m.credit, 'ctr b') + td(m.L) + td(m.T) + td(m.P) + td(m.ctype, 'ctr b') + '</tr></tbody></table></div>' });
