@@ -202,13 +202,20 @@ function cfPaged(o) {
   });
 }
 
+/* the students of the chosen class (picked automatically from the time table / subject, or by hand) get a topic each */
+function cfStud(c) { if (!c.nlClass) cfApplyAutoClass(c); const cl = (D().classes || []).find(x => x.id === c.nlClass); return cl && cl.students.length ? cl.students : []; }
+const cfRows = (c, qs, extra) => { const st = cfStud(c); return st.length ? st.map((x, i) => ({ i, reg: x.reg, name: x.name, t: qs[i % qs.length] })) : qs.map((t, i) => ({ i, reg: '', name: '', t })); };
+function cfClsPick(c) {
+  const all = D().classes || [], mine = all.filter(x => !x.dept || x.dept === c.department), list = mine.length ? mine : all, cl = (all.find(x => x.id === c.nlClass));
+  return '<div class="field"><label>Class — students get a topic each ' + (cl ? '<span class="muted small">· ' + cl.students.length + ' students</span>' : '') + '</label><select class="mom-input" data-change="cf-nl-class" data-keep="1"><option value="">— Select class —</option>' + list.map(x => '<option value="' + x.id + '" ' + (x.id === c.nlClass ? 'selected' : '') + '>' + esc(x.name) + ' (' + x.students.length + ')</option>').join('') + '</select><div class="small">' + cfNlHintHTML(c) + '</div></div>';
+}
 /* Assignment: landscape, letterhead on the first page */
 function cfAssignPagesArr(c, a) {
   return cfPaged({
-    land: true, lhEvery: false, cols: ['5%', '7%', '15%', '44%', '12%', '9%', '8%'],
+    land: true, lhEvery: false, cols: ['5%', '13%', '19%', '35%', '12%', '9%', '7%'],
     top: cfDetails(c), title: `<h4>Assignment No: ${esc(a.no)}</h4>`,
     head: '<thead><tr><th>S.No</th><th>Reg. No</th><th>Name of the Student</th><th>Topic of the Assignment</th><th>Submitted on</th><th>Marks Secured</th><th>Remarks</th></tr></thead>',
-    rows: cfQs(a).map((t, i) => `<tr><td class="n">${i + 1}</td><td></td><td></td><td>${esc(t)}</td><td></td><td></td><td></td></tr>`),
+    rows: cfRows(c, cfQs(a)).map(r => `<tr><td class="n">${r.i + 1}</td><td style="text-align:left;white-space:nowrap">${esc(r.reg)}</td><td style="text-align:left">${esc(r.name)}</td><td>${esc(r.t)}</td><td></td><td></td><td></td></tr>`),
     sig: CF_SIGN,
   });
 }
@@ -321,17 +328,17 @@ function cfSemPages(c) {
   const topList = `<table class="sh"><colgroup><col><col></colgroup><tr><td>Course Name: ${esc(c.name)}</td><td style="text-align:right">Course Code: ${esc(c.code)}</td></tr><tr><td colspan="2">Department: ${esc(dep)}</td></tr><tr><td colspan="2">Name of the Faculty: ${esc(c.faculty)}</td></tr></table>`;
   const topGrade = `<table class="sh"><colgroup><col><col></colgroup><tr><td>Course Name: ${esc(c.name)}</td><td style="text-align:right">Course Code: ${esc(c.code)}</td></tr><tr><td>Department: ${esc(dep)}</td><td style="text-align:right">Name of the faculty: ${esc(c.faculty)}</td></tr></table>`;
   const list = cfPaged({
-    land: false, lhEvery: true, cols: ['6%', '20%', '12%', '47%', '15%'],
+    land: false, lhEvery: true, cols: ['6%', '21%', '17%', '41%', '15%'],
     top: topList, title: '<h4 class="u">LIST OF TOPICS FOR STUDENT CLASS SEMINAR</h4>',
     head: '<thead><tr><th>S. No</th><th>Name</th><th>Reg. No</th><th>Topic</th><th>Signature of Student</th></tr></thead>',
-    rows: q.map((t, i) => `<tr><td class="n">${i + 1}</td><td></td><td></td><td>${esc(t)}</td><td></td></tr>`),
+    rows: cfRows(c, q).map(r => `<tr><td class="n">${r.i + 1}</td><td style="text-align:left">${esc(r.name)}</td><td style="text-align:left;white-space:nowrap">${esc(r.reg)}</td><td>${esc(r.t)}</td><td></td></tr>`),
     sig: cfSig('Signature of Course Handling Faculty', 'Signature of HoD'),
   });
   const grade = cfPaged({
-    land: true, lhEvery: true, tcls: 'gr', cols: ['5%', '13%', '7%', '23%', '8.5%', '8.5%', '9%', '8.5%', '7%', '10.5%'],
+    land: true, lhEvery: true, tcls: 'gr', cols: ['4%', '14%', '11%', '21%', '8%', '8%', '8%', '8%', '7%', '11%'],
     top: topGrade, title: '<h4 class="u">STUDENT CLASS SEMINAR GRADE SHEET</h4>',
     head: '<thead><tr><th>S. No</th><th>Name</th><th>Reg. No</th><th>Topic</th><th>Criteria 1 (5)</th><th>Criteria 2 (5)</th><th>Criteria 3 (5)</th><th>Criteria 4 (5)</th><th>Total (20)</th><th>Feedback*</th></tr></thead>',
-    rows: q.map((t, i) => `<tr><td class="n">${i + 1}</td><td></td><td></td><td>${esc(t)}</td>${'<td></td>'.repeat(6)}</tr>`),
+    rows: cfRows(c, q).map(r => `<tr><td class="n">${r.i + 1}</td><td style="text-align:left">${esc(r.name)}</td><td style="text-align:left;white-space:nowrap">${esc(r.reg)}</td><td>${esc(r.t)}</td>${'<td></td>'.repeat(6)}</tr>`),
     sig: cfSig('Subject Handling Faculty', 'HoD'),
   });
   return [...list, ...grade];
@@ -406,9 +413,9 @@ function cfSecHTML(x) {
   const c = state.cf, fl = c.files[x.id] || [], n = cfCount(c, x.id);
   const books = x.id === 'textbook' ? `<div class="cf-books">${c.books.map((b, i) => `<div class="cf-book"><input class="mom-input" data-cf-book="${i}" data-k="title" value="${esc(b.title)}" placeholder="Book title"><input class="mom-input" data-cf-book="${i}" data-k="author" value="${esc(b.author)}" placeholder="Author(s)"><input class="mom-input" data-cf-book="${i}" data-k="publisher" value="${esc(b.publisher)}" placeholder="Publisher"><input class="mom-input" data-cf-book="${i}" data-k="edition" value="${esc(b.edition)}" placeholder="Edition"><input class="mom-input" data-cf-book="${i}" data-k="yr" value="${esc(b.yr)}" placeholder="Year"><button class="act del" data-action="cf-book-del" data-i="${i}" title="Remove book">${icon('trash')}</button></div>`).join('')}
     <button class="btn sm" data-action="cf-book-add">${icon('plus')} Add another book</button></div>` : '';
-  const sem = x.id === 'seminar' ? `<div class="cf-books"><div class="muted small">Upload the topics file (or type the topics) — the Topics List and the Grade Sheet are made in the department's Seminar format with the subject details above.</div><textarea class="mom-input" rows="6" data-cf="seminarTopics" placeholder="One topic per line">${esc(c.seminarTopics || '')}</textarea><div class="btn-group"><label class="btn sm primary" style="cursor:pointer">${icon('upload')} Upload Topics (PDF / Word) → SOP sheets<input type="file" accept=".pdf,.docx,.txt,application/pdf" hidden data-change="cf-semq"></label><button class="btn sm" data-action="cf-sem-word">${icon('download')} Word</button><button class="btn sm" data-action="cf-sem-print">${icon('printer')} Print / PDF</button></div></div>` : '';
+  const sem = x.id === 'seminar' ? `<div class="cf-books"><div class="muted small">Upload the topics file (or type the topics) — the Topics List and the Grade Sheet are made in the department's Seminar format with the subject details above. Every student of the class gets a topic with the name and register number filled in.</div>${cfClsPick(c)}<textarea class="mom-input" rows="6" data-cf="seminarTopics" placeholder="One topic per line">${esc(c.seminarTopics || '')}</textarea><div class="btn-group"><label class="btn sm primary" style="cursor:pointer">${icon('upload')} Upload Topics (PDF / Word) → SOP sheets<input type="file" accept=".pdf,.docx,.txt,application/pdf" hidden data-change="cf-semq"></label><button class="btn sm" data-action="cf-sem-word">${icon('download')} Word</button><button class="btn sm" data-action="cf-sem-print">${icon('printer')} Print / PDF</button></div></div>` : '';
   const tt = x.id === 'timetable' ? cfTtHTML(c) : x.id === 'namelist' ? cfNlHTML(c) : x.id === 'courseplan' ? cfCpHTML(c) : AF_SECS.includes(x.id) ? cfAfHTML(c, x.id) : '';
-  const asg = x.id === 'assignment' ? `<div class="cf-books"><div class="muted small">Upload the questions file (or type them) — the sheet is made in the department's Assignment format with the subject details above.</div>${(c.assignments || []).map((a, i) => `<div class="cf-asg"><div class="cf-asg-h"><label class="small"><b>Assignment No</b> <input class="mom-input" style="width:70px;display:inline-block" data-cf-as="${i}" data-k="no" value="${esc(a.no)}"></label><span class="muted small cf-qn" data-qn="${i}">${cfQs(a).length} questions</span><span style="flex:1"></span><button class="btn sm" data-action="cf-as-word" data-i="${i}">${icon('download')} Word</button><button class="btn sm" data-action="cf-as-print" data-i="${i}">${icon('printer')} Print / PDF</button><button class="act del" data-action="cf-as-del" data-i="${i}" title="Remove">${icon('trash')}</button></div><textarea class="mom-input" rows="6" data-cf-as="${i}" data-k="topics" placeholder="One question / topic per line&#10;Define research methodology and its features&#10;Utilities of research">${esc(a.topics)}</textarea></div>`).join('')}<div class="btn-group"><label class="btn sm primary" style="cursor:pointer">${icon('upload')} Upload Questions (PDF / Word) → SOP sheet<input type="file" accept=".pdf,.docx,.txt,application/pdf" hidden data-change="cf-asq"></label><button class="btn sm" data-action="cf-as-add">${icon('plus')} Type questions</button></div></div>` : '';
+  const asg = x.id === 'assignment' ? `<div class="cf-books"><div class="muted small">Upload the questions file (or type them) — the sheet is made in the department's Assignment format with the subject details above. Every student of the class gets a question with the name and register number filled in.</div>${cfClsPick(c)}${(c.assignments || []).map((a, i) => `<div class="cf-asg"><div class="cf-asg-h"><label class="small"><b>Assignment No</b> <input class="mom-input" style="width:70px;display:inline-block" data-cf-as="${i}" data-k="no" value="${esc(a.no)}"></label><span class="muted small cf-qn" data-qn="${i}">${cfQs(a).length} questions</span><span style="flex:1"></span><button class="btn sm" data-action="cf-as-word" data-i="${i}">${icon('download')} Word</button><button class="btn sm" data-action="cf-as-print" data-i="${i}">${icon('printer')} Print / PDF</button><button class="act del" data-action="cf-as-del" data-i="${i}" title="Remove">${icon('trash')}</button></div><textarea class="mom-input" rows="6" data-cf-as="${i}" data-k="topics" placeholder="One question / topic per line&#10;Define research methodology and its features&#10;Utilities of research">${esc(a.topics)}</textarea></div>`).join('')}<div class="btn-group"><label class="btn sm primary" style="cursor:pointer">${icon('upload')} Upload Questions (PDF / Word) → SOP sheet<input type="file" accept=".pdf,.docx,.txt,application/pdf" hidden data-change="cf-asq"></label><button class="btn sm" data-action="cf-as-add">${icon('plus')} Type questions</button></div></div>` : '';
   return `<div class="cf-sec ${n ? 'ok' : ''} ${cfSel() === x.id ? 'sel' : ''}" data-sec="${x.id}"><div class="cf-sec-h" data-action="cf-sel" data-sec="${x.id}" style="cursor:pointer" title="Click to preview"><div><b>${x.name}</b><div class="muted small">${x.hint}</div></div>
       <span class="badge ${n ? 'b-green' : 'b-amber'}">${CF_FIXED[x.id] ? 'Included' : n ? n + (n === 1 ? ' item' : ' items') : 'Pending'}</span></div>
     ${books}${asg}${sem}${tt}
@@ -923,7 +930,7 @@ function cfNlCheck() {
 document.addEventListener('change', async ev => {
   const t = ev.target, c = state.cf;
   if (!c || !t.dataset) return;
-  if (t.dataset.change === 'cf-nl-class') { c.nlManual = !!t.value; c.nlClass = t.value; if (!t.value) cfApplyAutoClass(c); state.cfSel = 'namelist'; cfRefresh(); cfPrev(true); return; }
+  if (t.dataset.change === 'cf-nl-class') { c.nlManual = !!t.value; c.nlClass = t.value; if (!t.value) cfApplyAutoClass(c); if (!t.dataset.keep) state.cfSel = 'namelist'; cfRefresh(); cfPrev(true); return; }
   if (t.dataset.change !== 'cf-nlq' || !t.files[0]) return;
   const f = t.files[0]; t.value = '';
   try {
