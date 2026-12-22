@@ -720,6 +720,19 @@ function cfTtApply(tt, c, idx) {
 document.addEventListener('change', async ev => {
   const t = ev.target, c = state.cf;
   if (!c || !t.dataset) return;
+  if (t.dataset.change === 'cf-tt-master') { if (t.value !== '' && cfTtUseMaster(c, +t.value)) { state.cfSel = 'timetable'; cfRefresh(); cfPrev(true); } return; }
+  if (t.dataset.change === 'cf-mtt' && t.files[0]) {
+    const f = t.files[0], mode = t.dataset.mode; t.value = '';
+    if (!cfIsMaster()) return toast('Only ' + CF_MASTER_EMAIL + ' can upload the master time table', 'err');
+    try {
+      toast('Reading the master time table “' + f.name + '”…');
+      const tt = await cfParseTTFile(f), old = cfMaster();
+      const m = mode === 'add' && old ? { pages: [...old.pages, ...tt.pages], courses: [...old.courses, ...tt.courses.map(x => ({ ...x, pg: x.pg + old.pages.length }))], files: [...(old.files || []), f.name] } : { pages: tt.pages, courses: tt.courses, files: [f.name] };
+      m.updated = new Date().toISOString(); m.by = CF_MASTER_EMAIL; D().masterTT = m; Store.save(); cfRefresh();
+      toast('Master time table saved: ' + m.courses.length + ' courses on ' + m.pages.length + ' page' + (m.pages.length === 1 ? '' : 's') + ' — everyone can now select from it');
+    } catch (err) { toast(err.message || 'Could not read the time table', 'err'); }
+    return;
+  }
   if (t.dataset.change === 'cf-tt-course' && c.tt) { cfTtApply(c.tt, c, +t.value); cfRefresh(); return; }
   if (t.dataset.change !== 'cf-ttq' || !t.files[0]) return;
   const f = t.files[0]; t.value = '';
@@ -751,22 +764,49 @@ function cfTtPage(c) {
     <tbody><tr><td>${v('abbr')}</td><td>${v('code')}</td><td style="text-align:left">${v('title')}</td><td>${v('L')}</td><td>${v('T')}</td><td>${v('P')}</td><td>${v('C')}</td><td>${v('TH')}</td><td style="text-align:left">${v('faculty')}</td><td>${v('venue')}</td></tr></tbody></table>
   ${cfSig('Subject Handling Faculty', 'HOD')}`, true);
 }
+/* ---------- the department's MASTER time table: uploaded once by the master account, everybody else selects from it ---------- */
+const CF_MASTER_EMAIL = 'rixa@rathinam.in';
+const cfIsMaster = () => { const s = typeof Session !== 'undefined' && Session.get(); return !!s && String(s.email || '').trim().toLowerCase() === CF_MASTER_EMAIL; };
+const cfMaster = () => (D().masterTT && D().masterTT.courses) ? D().masterTT : null;
+function cfTtUseMaster(c, idx) {
+  const m = cfMaster(); if (!m || !m.courses[idx]) return false;
+  const tt = { pages: m.pages, courses: m.courses }; cfTtApply(tt, c, idx);
+  const { pages, courses, ...rest } = tt, x = m.courses[idx];
+  c.tt = { ...rest, courses: [], master: true, mkey: x.code + '|' + x.abbr };     /* only this subject's hours are kept with the course file */
+  cfApplyAutoClass(c); return true;
+}
+const cfMasterOptions = (m, key) => m.courses.map((x, i) => { const cls = String((m.pages[x.pg] || {}).classLine || '').replace(/^Class\s*:\s*/i, '').split('/')[0].trim(); return '<option value="' + i + '" ' + (key === x.code + '|' + x.abbr ? 'selected' : '') + '>' + esc(x.abbr) + ' — ' + esc(x.title) + (cls ? ' · ' + esc(cls) : '') + (x.faculty ? ' · ' + esc(x.faculty) : '') + '</option>'; }).join('');
+function cfMasterOwnerHTML() {
+  const m = cfMaster(), upl = (mode, label, pri) => '<label class="btn sm ' + (pri ? 'primary' : '') + '" style="cursor:pointer">' + icon('upload') + ' ' + label + '<input type="file" accept=".pdf,application/pdf" hidden data-change="cf-mtt" data-mode="' + mode + '"></label>';
+  return '<div class="cf-mst"><div><b>Master Time Table</b> <span class="badge b-blue">only ' + CF_MASTER_EMAIL + '</span></div><div class="muted small">' + (m ? m.courses.length + ' courses on ' + m.pages.length + ' page' + (m.pages.length === 1 ? '' : 's') + ' · ' + esc((m.files || []).join(', ')) + ' · updated ' + esc(String(m.updated || '').slice(0, 10)) + '. Everyone selects their class and subject from it.' : 'Upload the whole department time table (PDF) once. Everyone else then only selects their class and subject.') + '</div>'
+    + '<div class="btn-group">' + upl('replace', m ? 'Replace master time table (PDF)' : 'Upload master time table (PDF)', !m) + (m ? upl('add', 'Add more pages (PDF)', false) + '<button class="btn sm danger" data-action="cf-mtt-del">' + icon('trash') + ' Remove master</button>' : '') + '</div></div>';
+}
 function cfTtHTML(c) {
   const t = c.tt;
-  const up = `<label class="btn sm primary" style="cursor:pointer">${icon('upload')} Upload Time Table (PDF) → SOP time table<input type="file" accept=".pdf,application/pdf" hidden data-change="cf-ttq"></label>`;
-  if (!t) return `<div class="cf-books"><div class="muted small">Upload the department time table (PDF). Only this subject's hours are picked out and shown in the SOP time table format. The subject is matched by the Subject Name / Code above.</div><div class="btn-group">${up}<button class="btn sm" data-action="cf-tt-blank">${icon('plus')} Blank time table</button></div></div>`;
+  const m = cfMaster(), owner = cfIsMaster(), ownerBox = owner ? cfMasterOwnerHTML() : '';
+  if (!t) {
+    if (m) {
+      const sug = cfTtMatch({ courses: m.courses }, c);
+      return '<div class="cf-books">' + ownerBox + '<div class="muted small">Select your class and subject from the department time table. Only your subject\'s hours are taken, in the SOP format.</div>'
+        + (sug >= 0 ? '<button class="btn sm primary" data-action="cf-tt-use" data-i="' + sug + '">' + icon('check') + ' Use: ' + esc(m.courses[sug].abbr) + ' — ' + esc(m.courses[sug].title) + ' (matches your subject)</button>' : '')
+        + '<div class="field"><label>Class / subject (' + m.courses.length + ' courses)</label><select class="mom-input" data-change="cf-tt-master"><option value="">— Select —</option>' + cfMasterOptions(m, '') + '</select></div>'
+        + '<div class="btn-group"><button class="btn sm" data-action="cf-tt-blank">' + icon('plus') + ' Blank time table</button></div></div>';
+    }
+    return '<div class="cf-books">' + ownerBox + '<div class="muted small">' + (owner ? '' : 'The master time table has not been uploaded yet — ' + CF_MASTER_EMAIL + ' uploads it once, then you only select your class and subject here. ') + 'You can also make a blank time table and fill the hours yourself.</div><div class="btn-group"><button class="btn sm" data-action="cf-tt-blank">' + icon('plus') + ' Blank time table</button></div></div>';
+  }
   const cr = t.course || {}, hours = t.cols.map((x, i) => [x, i]).filter(([x]) => x.t === 'h');
   const tag = x => (t.pages && t.pages.length > 1 && t.pages[x.pg]) ? ' · ' + String(t.pages[x.pg].classLine || '').replace(/^Class\s*:\s*/i, '').split('/')[0].trim() : '';
-  const sel = (t.courses || []).length > 1 ? `<div class="field"><label>Subject in this time table (${t.courses.length} courses read)</label><select class="mom-input" data-change="cf-tt-course">${t.courses.map((x, i) => `<option value="${i}" ${i === t.sel ? 'selected' : ''}>${esc(x.abbr)} — ${esc(x.title)}${esc(tag(x))}</option>`).join('')}</select></div>` : '';
+  const selMaster = t.master && m ? `<div class="field"><label>Class / subject (${m.courses.length} courses in the master time table)</label><select class="mom-input" data-change="cf-tt-master">${cfMasterOptions(m, t.mkey)}</select></div>` : '';
+  const sel = selMaster || ((t.courses || []).length > 1 ? `<div class="field"><label>Subject in this time table (${t.courses.length} courses read)</label><select class="mom-input" data-change="cf-tt-course">${t.courses.map((x, i) => `<option value="${i}" ${i === t.sel ? 'selected' : ''}>${esc(x.abbr)} — ${esc(x.title)}${esc(tag(x))}</option>`).join('')}</select></div>` : '');
   const f = (k, l) => `<div class="field"><label>${l}</label><input class="mom-input" data-tt="${k}" value="${esc(t[k] || '')}"></div>`;
   const g = (k, l) => `<div class="field"><label>${l}</label><input class="mom-input" data-tt-c="${k}" value="${esc(cr[k] || '')}"></div>`;
   const grid = `<div class="cf-ttg"><table><thead><tr><th></th>${hours.map(([x]) => `<th>${esc(x.label.match(/^\S+/)[0])}</th>`).join('')}</tr></thead><tbody>${t.days.map(d => `<tr><th>${esc(d.slice(0, 3))}</th>${hours.map(([x, i]) => `<td><input data-tt-cell="${esc(d)}|${i}" value="${esc((t.cells || {})[d + '|' + i] || '')}"></td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
-  return `<div class="cf-books">${sel}${f('deptLine', 'Department line')}${f('ayLine', 'Academic year / semester line')}${f('classLine', 'Class line')}
+  return `<div class="cf-books">${ownerBox}${sel}${f('deptLine', 'Department line')}${f('ayLine', 'Academic year / semester line')}${f('classLine', 'Class line')}
     <div class="muted small" style="margin-top:4px"><b>Hours of this subject</b> — type the subject abbreviation in the hour it is taught</div>${grid}
     <div class="muted small" style="margin-top:4px"><b>Course row</b></div><div class="cf-ttc">${g('abbr', 'Abbreviation')}${g('code', 'Course Code')}${g('title', 'Course Title')}${g('L', 'L')}${g('T', 'T')}${g('P', 'P')}${g('C', 'C')}${g('TH', 'TH')}${g('faculty', 'Faculty')}${g('venue', 'Venue / Room No')}</div>
-    <div class="btn-group">${up}<button class="btn sm" data-action="cf-tt-word">${icon('download')} Word</button><button class="btn sm" data-action="cf-tt-print">${icon('printer')} Print / PDF</button><button class="btn sm" data-action="cf-tt-del">${icon('trash')} Remove</button></div></div>`;
+    <div class="btn-group"><button class="btn sm" data-action="cf-tt-word">${icon('download')} Word</button><button class="btn sm" data-action="cf-tt-print">${icon('printer')} Print / PDF</button><button class="btn sm" data-action="cf-tt-del">${icon('trash')} Remove</button></div></div>`;
 }
-function cfTtCheck() { const c = state.cf; if (!cfTtPages(c).length) { toast('Upload the time table (or add a blank one) first', 'err'); return null; } return c; }
+function cfTtCheck() { const c = state.cf; if (!cfTtPages(c).length) { toast('Select your class and subject in the Time Table (or add a blank one) first', 'err'); return null; } return c; }
 
 /* ---------- pick the Name List class by itself: from the time table's class line (else the Class / Semester typed above) ---------- */
 const CF_ROM = { I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6, VII: 7, VIII: 8 };
@@ -1247,6 +1287,8 @@ const CourseFileActions = {
   'cf-word': () => cfWord(state.cf),
   'cf-fixed-print': el => cfPrintHTML(cfFixedPage(el.dataset.sec), (CF_ALL.find(x => x.id === el.dataset.sec) || {}).name),
   'cf-tt-blank': () => { state.cf.tt = cfTtBlank(state.cf); state.cfSel = 'timetable'; cfRefresh(); cfPrev(true); },
+  'cf-tt-use': el => { if (cfTtUseMaster(state.cf, +el.dataset.i)) { state.cfSel = 'timetable'; cfRefresh(); cfPrev(true); } },
+  'cf-mtt-del': () => { if (!cfIsMaster()) return; confirmDialog('Remove the master time table? Course files keep the hours they already took from it.', () => { D().masterTT = null; Store.save(); cfRefresh(); toast('Master time table removed'); }, 'Remove'); },
   'cf-tt-del': () => { state.cf.tt = null; cfRefresh(); cfPrev(true); },
   'cf-tt-print': () => { const c = cfTtCheck(); if (c) cfPrintHTML(cfTtPages(c).join(''), cfFileName(c) + '_TimeTable'); },
   'cf-tt-word': () => { const c = cfTtCheck(); if (c) { downloadBlob(cfMhtml(cfTtPages(c).join(''), 'Time Table'), cfFileName(c) + '_TimeTable.doc'); toast('Word document downloaded'); } },

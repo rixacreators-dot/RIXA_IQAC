@@ -335,7 +335,7 @@ function buildSeed() {
   const records = {};
   IQAC_MODULES.forEach(m => { records[m.id] = []; });
   return {
-    sops: [], metrics, records, moms: [], naacFiles: seedNaacFiles(), events: [], courseFiles: [], classes: seedClasses(),
+    sops: [], metrics, records, moms: [], naacFiles: seedNaacFiles(), events: [], courseFiles: [], masterTT: null, classes: seedClasses(),
     users: [{ id: 'u1', ...DEFAULTS.admin, dept: DEFAULTS.department, status: 'Active' }],
     repo: [], nba: [], aqar: [], notifications: [],
     settings: {
@@ -551,7 +551,8 @@ const Cloud = {
         want.forEach(k => {
           const c = got[k], l = Store.data[k], b = this.base[k]; let val;
           if (c === undefined) return;
-          if (isColl(k, c) && (l === undefined || isColl(k, l))) val = mergeColl(l || [], c, b && b.r, dirty);
+          if (k === 'masterTT' && typeof cfIsMaster === 'function' && !cfIsMaster()) val = c;                             /* everyone else just follows the master copy */
+          else if (isColl(k, c) && (l === undefined || isColl(k, l))) val = mergeColl(l || [], c, b && b.r, dirty);
           else if (l === undefined) val = c;
           else if (!b) val = dirty ? l : c;                                                   /* first time this browser sees the row */
           else val = hash32(canon(l)) === b.h ? c : l;                                        /* I did not touch it → theirs; I changed it → mine */
@@ -605,6 +606,7 @@ const Cloud = {
     try {
       let snap = this.snapshot(); const parts = {};
       for (const k of Object.keys(snap)) if (all || snap[k] !== this.synced[k]) parts[k] = true;
+      if (typeof cfIsMaster === 'function' && !cfIsMaster()) delete parts.masterTT;   /* only the master account writes it */
       if (!Object.keys(parts).length) { localStorage.removeItem(DIRTY_KEY); return true; }
       /* lists of records: first merge in whatever other people saved since this browser last looked */
       const colls = Object.keys(parts).filter(k => isColl(k, Store.data[k]));
