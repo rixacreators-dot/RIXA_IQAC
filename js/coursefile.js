@@ -120,7 +120,9 @@ div.WordSection2{page:WordSection2}
 .as-page th.diag{background:linear-gradient(to top right,transparent calc(50% - 1px),#000 50%,transparent calc(50% + 1px));position:relative;height:9mm}
 .as-page th.diag .dpo{position:absolute;right:4px;top:1px}.as-page th.diag .dco{position:absolute;left:4px;bottom:1px}
 .as-page .nlh{text-align:center;font-weight:bold;font-size:11pt;margin:2mm 0 3mm}
-.as-page .afi{flex:1;min-height:0;text-align:center;margin:2mm 0}
+.as-page .afi{flex:1;min-height:0;text-align:center;margin:1mm 0}
+.as-page .lh.sm{height:16mm;margin:0 0 2mm}.as-page .lh.sm img{height:16mm}.as-page .lh.sm .lh-text{line-height:16mm}
+.as-page.afp .sgw{padding-top:3mm}.as-page .afd1{margin:0;font-size:10.5pt}.as-page h4.afh4{margin:3px 0 4px;font-size:11.5pt}
 .as-page .afi img{display:block;margin:0 auto}
 .as-page table.t.afdoc>tbody>tr>td{border:0;padding:1px 2px;height:auto;text-align:left;font-size:10pt;font-weight:normal}
 .as-page .afb p{margin:2px 0;font-size:10pt;text-align:justify}
@@ -129,13 +131,14 @@ div.WordSection2{page:WordSection2}
 .as-page table.nlt{border-collapse:collapse;width:100%}
 .as-page table.nlt td{border:1px solid #000;text-align:center;font-weight:bold;padding:1px 4px;font-size:10.5pt;height:6mm}
 .as-page table.nlt td.nlg{background:#aaa}`;
-function cfLH() {
-  const src = letterheadSrc();
-  return src ? `<div class="lh"><img src="${src}" height="83" alt="Letterhead"></div>` : `<div class="lh"><div class="lh-text">${esc(D().settings.institution)}</div></div>`;
+function cfLH(sm) {
+  const src = letterheadSrc(), cl = sm ? 'lh sm' : 'lh';
+  return src ? `<div class="${cl}"><img src="${src}" height="${sm ? 61 : 83}" alt="Letterhead"></div>` : `<div class="${cl}"><div class="lh-text">${esc(D().settings.institution)}</div></div>`;
 }
 const cfFixedUrl = sec => new URL(CF_FIXED[sec], location.href).href;
 const cfFixedPage = sec => `<div class="as-page pgbox cf-fixed"><img src="${cfFixedUrl(sec)}" width="700" alt="${esc((CF_ALL.find(x => x.id === sec) || {}).name)}"></div>`;
-const cfBox = (inner, land) => `<div class="as-page pgbox${land ? ' WordSection2' : ''}">${inner}</div>`;
+const cfBox = (inner, land, cls = '') => `<div class="as-page pgbox${land ? ' WordSection2' : ''}${cls ? ' ' + cls : ''}">${inner}</div>`;
+const cfDetails1 = c => '<p class="afd1"><b>Course Code:</b> ' + esc(c.code) + ' &nbsp;&nbsp; <b>Course Name:</b> ' + esc(c.name) + ' &nbsp;&nbsp; <b>Faculty:</b> ' + esc(c.faculty) + '</p>';
 const cfSig = (l, r) => `<div class="sgw"><table class="sg"><tr><td style="text-align:left">${l}</td><td style="text-align:right">${r}</td></tr></table></div>`;
 const CF_SIGN = cfSig('Staff In charge', 'HoD');
 const cfDetails = c => `<p><b>Course Code:</b> ${esc(c.code)}</p><p><b>Course Name:</b> ${esc(c.name)}</p><p><b>Name of the Course Handling Faculty:</b> ${esc(c.faculty)}</p>`;
@@ -1242,8 +1245,8 @@ function cfAfPages(c, sec = 'addfile') {
       const rows = (e.blocks || []).flatMap(b => b.t === 'tbl' ? cfAfTableRows(b.rows) : ['<tr><td class="afb"><p>' + cpBr(b.text) + '</p></td></tr>']);
       if (rows.length) cfPaged({ land: false, lhEvery: false, tcls: 'afdoc', cols: ['100%'], top: cfDetails(c), title: '<h4>' + esc(title) + '</h4>', head: '<thead></thead>', rows, sig: cfSig('Staff In charge', 'HoD') }).forEach(p => out.push(p));
     } else (e.pages || []).forEach((pg, i, a) => {
-      const k = Math.min(703 / pg.w, 690 / pg.h), W = Math.round(pg.w * k), H = Math.round(pg.h * k);
-      out.push(cfBox(cfLH() + cfDetails(c) + '<h4>' + esc(title) + (a.length > 1 || sec === 'tbook' ? (pg.n && sec === 'tbook' ? ' (Page ' + pg.n + ')' : ' (Page ' + (i + 1) + ' of ' + a.length + ')') : '') + '</h4><div class="afi"><img src="' + pg.data + '" width="' + W + '" height="' + H + '" style="width:' + W + 'px;height:' + H + 'px" alt=""></div>' + cfSig('Staff In charge', 'HoD')));
+      const k = Math.min(703 / pg.w, 850 / pg.h), W = Math.round(pg.w * k), H = Math.round(pg.h * k);
+      out.push(cfBox(cfLH(true) + cfDetails1(c) + '<h4 class="afh4">' + esc(title) + (a.length > 1 || sec === 'tbook' ? (pg.n && sec === 'tbook' ? ' (Page ' + pg.n + ')' : ' (Page ' + (i + 1) + ' of ' + a.length + ')') : '') + '</h4><div class="afi"><img src="' + pg.data + '" width="' + W + '" height="' + H + '" style="width:' + W + 'px;height:' + H + 'px" alt=""></div>' + cfSig('Staff In charge', 'HoD'), false, 'afp'));
     });
   });
   return out;
