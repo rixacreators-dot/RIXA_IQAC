@@ -575,3 +575,7 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 14px; }
 .cf-cpd summary { cursor: pointer; font-weight: 600; }
 .cf-cpd .field { margin-top: 8px; }
 .cf-mst { width: 100%; border: 1px dashed #2563eb; border-radius: 10px; padding: 10px; background: #f3f7ff; display: flex; flex-direction: column; gap: 6px; }
+.cf-pgrange { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%; }
+.modal.cfz { max-width: min(96vw, 1300px); }
+.cf-zoom { overflow: auto; max-height: 78vh; background: #e9eef7; padding: 12px; border-radius: 10px; }
+.cf-prev .as-page.pgbox { cursor: zoom-in; }
