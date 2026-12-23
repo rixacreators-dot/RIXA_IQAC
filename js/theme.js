@@ -44,7 +44,7 @@
     const main = document.getElementById('main'); if (!main) return;
     main.classList.remove('route-anim'); void main.offsetWidth;
     main.querySelectorAll('.stat,.tile,.crit,.qa,.school-card,.dept-card,.tbl tbody tr').forEach(el => { const i = [...el.parentNode.children].indexOf(el); el.style.setProperty('--k', Math.min(i, 14)); });
-    main.classList.add('route-anim'); clearTimeout(routeT); routeT = setTimeout(() => main.classList.remove('route-anim'), 1500);
+    main.classList.add('route-anim'); document.dispatchEvent(new CustomEvent('iqac:route')); clearTimeout(routeT); routeT = setTimeout(() => main.classList.remove('route-anim'), 1500);
     if (matchMedia('(prefers-reduced-motion: reduce)').matches || !('IntersectionObserver' in window)) return;
     if (io) io.disconnect();
     io = new IntersectionObserver(es => es.forEach(en => { if (en.isIntersecting) { en.target.classList.add('rv-in'); io.unobserve(en.target); setTimeout(() => en.target.classList.remove('rv-hide', 'rv-in'), 800); } }), { root: main, threshold: .08 });
