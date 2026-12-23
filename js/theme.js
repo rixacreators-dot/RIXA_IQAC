@@ -51,6 +51,8 @@
     const vh = main.clientHeight;
     main.querySelectorAll(':scope > .card, :scope > .stats, :scope > .tiles, :scope > .crit-grid, :scope > div > .card').forEach(el => { if (el.getBoundingClientRect().top - main.getBoundingClientRect().top > vh) { el.classList.add('rv-hide'); io.observe(el); } });
   }
+  /* the welcome header gets the campus hero look (a class only — its text is untouched) */
+  function heroize() { const m = document.getElementById('main'); if (!m) return; m.querySelectorAll(':scope > .page-head').forEach(h => { const t = h.querySelector('h1'); h.classList.toggle('hero', !!(t && /^Welcome\b/.test(t.textContent.trim()))); }); }
   window.addEventListener('hashchange', () => setTimeout(routeAnim, 0));
 
   /* first-load skeleton while the cloud data is fetched */
@@ -65,6 +67,6 @@
   }
   const sk = setInterval(() => { skeleton(); if (Date.now() - t0 > 9000) { clearInterval(sk); if (skel) { skel.remove(); skel = null; } } }, 120);
 
-  new MutationObserver(() => { inject(); const m = document.getElementById('main'); if (m && !m.dataset.themed) { m.dataset.themed = '1'; setTimeout(routeAnim, 0); } }).observe(document.body, { childList: true, subtree: true });
+  new MutationObserver(() => { inject(); heroize(); const m = document.getElementById('main'); if (m && !m.dataset.themed) { m.dataset.themed = '1'; setTimeout(routeAnim, 0); } }).observe(document.body, { childList: true, subtree: true });
   inject();
 })();
